@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 
 from .models import (
     BusinessRules,
+    BusinessSettings,
     OrganizationConfiguration,
     SystemConfiguration,
     UserPreference,
@@ -22,6 +23,20 @@ class StyledModelForm(forms.ModelForm):
                 field.widget.attrs.setdefault("class", "form-control")
             else:
                 field.widget.attrs.setdefault("class", "form-control")
+
+
+class BusinessSettingsForm(StyledModelForm):
+    class Meta:
+        model = BusinessSettings
+        fields = [
+            'currency',
+            'tax_rates',
+            'invoice_prefix',
+            'invoice_next_number',
+            'negative_stock_allowed',
+            'price_floor_mode',
+            'expense_approval_limit',
+        ]
 
 
 class SystemConfigurationForm(StyledModelForm):

@@ -15,12 +15,14 @@ from core.savings.models import SavingsProduct
 
 from .forms import (
     BusinessRulesForm,
+    BusinessSettingsForm,
     OrganizationConfigurationForm,
     SystemConfigurationForm,
     UserPreferenceForm,
 )
 from .models import (
     BusinessRules,
+    BusinessSettings,
     OrganizationConfiguration,
     SystemConfiguration,
     UserPreference,
@@ -71,6 +73,7 @@ def index(request):
         ("System configuration", "Module_Settings_system"),
         ("Organization settings", "Module_Settings_organization"),
         ("User preferences", "Module_Settings_preferences"),
+        ("Business settings", "Module_Settings_business"),
         ("Business rules", "Module_Settings_business_rules"),
         ("Notification templates", "Module_Settings_notification_templates"),
     ]
@@ -234,6 +237,75 @@ def save_user_preferences(request):
             "title": "User preferences",
             "save_url": reverse("configuration:Module_Settings_preferences_save"),
             "cancel_url": reverse("configuration:Module_Settings_index"),
+        },
+        status=400,
+    )
+
+
+def get_business_settings():
+    return (
+        BusinessSettings.objects.order_by('pk').first()
+        or BusinessSettings()
+    )
+
+
+@require_GET
+def business_settings(request):
+    instance = get_business_settings()
+    form = BusinessSettingsForm(instance=instance)
+    return render_popup_form(
+        request,
+        'configuration/form.html',
+        {
+            'form': form,
+            'title': 'Business settings',
+            'save_url': reverse('configuration:Module_Settings_business_save'),
+            'cancel_url': reverse('configuration:Module_Settings_index'),
+        },
+    )
+
+
+@require_POST
+def save_business_settings(request):
+    instance = get_business_settings()
+    form = BusinessSettingsForm(request.POST, instance=instance)
+    if form.is_valid():
+        settings_record = form.save(commit=False)
+        try:
+            save_configuration(
+                instance=settings_record,
+                fields=(
+                    'currency',
+                    'tax_rates',
+                    'invoice_prefix',
+                    'invoice_next_number',
+                    'negative_stock_allowed',
+                    'price_floor_mode',
+                    'expense_approval_limit',
+                ),
+                user=request.user,
+                entity_name='BusinessSettings',
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            response = popup_json_response(
+                request,
+                message='Business settings saved.',
+                data={'id': settings_record.pk},
+            )
+            if response is not None:
+                return response
+            messages.success(request, 'Business settings saved.')
+            return redirect('configuration:Module_Settings_business')
+    return render_popup_form(
+        request,
+        'configuration/form.html',
+        {
+            'form': form,
+            'title': 'Business settings',
+            'save_url': reverse('configuration:Module_Settings_business_save'),
+            'cancel_url': reverse('configuration:Module_Settings_index'),
         },
         status=400,
     )

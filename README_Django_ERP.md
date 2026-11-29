@@ -85,11 +85,31 @@ The goal is to grow this platform into a **complete microfinance ERP**. An MFI r
 | Loans | Done | Requested Phase 5 workflows and reports pass the full PostgreSQL suite; see [section 7.5](#75-loans) |
 | Collections | Done | Collection workflows, reports, exports, permissions, branch isolation, runtime immutability and maker-checker sheet reversal pass PostgreSQL tests |
 | Accounting | Partial | Chart of accounts, fiscal periods, typed system mappings, balanced journals, approval, posting/reversal, account reconciliation and trial balance |
+| Workspaces and ledger separation | Partial (B1) | Microfinance and Business workspaces, remembered switcher, route/workspace registry, separate Microfinance/Business ledgers, Business chart template and settings shell are implemented; Business operating modules B2-B6 are planned |
 | Reports | Implemented for the listed catalog | 36 registered reports share branch-aware filters, jqGrid, totals, audited Excel/PDF exports and a permission-filtered index |
 | Audit and compliance | Partial | Permissioned logs, record trails, system events, activity dashboard, compliance reports, ORM immutability and a PostgreSQL append-only trigger; job/integration producers exist, while exhaustive event coverage and retention remain |
 | Settings module | Partial | Permissioned system, organization, user-preference and business-rule screens; settings are read from PostgreSQL, while translation catalogs remain incomplete |
 
-### 1.3 Highlights (target system)
+### 1.3 Workspaces and the Business module
+
+| Area | Status | Notes |
+|---|---|---|
+| Workspace framework | Partial (B1) | Header switcher, remembered workspace, route registry, permission-derived workspace visibility and shared System menu |
+| Ledger separation | Partial (B1) | Microfinance ledger migration, Business chart template, ledger-aware accounts/fiscal periods/journals/reconciliations and filtered trial balances |
+| Business settings | Partial (B1) | Currency, tax rates, invoice prefix/number, negative stock, price floor and expense approval limit are auditable settings |
+| Business roles | Implemented as definitions | Owner, Manager, Sales, Store Keeper, Accountant and Viewer are seeded; no user receives one automatically |
+| Products and inventory | Planned | B2 |
+| Purchases and suppliers | Planned | B3 |
+| Sales and customers | Planned | B4 |
+| Expenses, cash and bank | Planned | B5 |
+| Reports and dashboard essentials | Planned | B6 |
+
+Business route names use `business_<resource>_<action>` under `/business/`.
+Variants, batches and expiry, stock transfers, purchase orders, quotations,
+multi-currency and loyalty are **Planned** and explicitly out of scope until a
+later approved phase.
+
+### 1.4 Highlights (target system)
 
 - **Multi-branch with hierarchy.** Head office, regions, areas and branches, each user seeing only the branches they are allowed to see.
 - **Role-based access down to the URL.** Every role lists exactly which pages and actions (each Django route name is one permission) it may use.
@@ -2318,6 +2338,12 @@ Targets are **suggested starting points**; confirm them with load tests and with
 | **6. Collections** | Sheet generation, collection entry, cash reconciliation, atomic posting, collector performance, reports and maker-checker sheet reversal | Done — reversal and collection workflow tests pass on PostgreSQL |
 | **7. Reporting and control** | All report groups with Excel and PDF export, dashboards, day-end closing, notifications, bulk import, compliance reports, settings and audit screens | Done — reports, dashboards, day-end controls, notifications, bulk imports, compliance reports, settings, audit screens and request/job/integration audit producers are implemented and covered by PostgreSQL tests |
 | **8. Hardening and go-live** | Conformance audit, security fixes, independent penetration test, load testing, user acceptance testing, data migration, training and production rollout | In progress — PostgreSQL security suite and local quality gates pass; exhaustive XSS coverage, Linux deployment/backup runtime validation and go-live activities remain |
+| **B1. Business foundation** | Workspaces, ledger separation, private object storage, Business role definitions and Business settings | Partial — foundation code and migrations added; final PostgreSQL migration/test verification pending |
+| **B2. Products and inventory** | Categories, units, products, stock ledger and weighted-average valuation | Planned |
+| **B3. Purchases and suppliers** | Purchase receipts, supplier payments, returns and price history | Planned |
+| **B4. Sales and customers** | Customers, fast sales, payments, returns, invoices and customer due | Planned |
+| **B5. Expenses, cash and bank** | Expense and approval workflow, recurring jobs, cash and bank accounts | Planned |
+| **B6. Reports and dashboard** | Business reports, dashboard, notifications, imports and exports | Planned |
 
 **Future ideas**: Django REST Framework API, mobile app for field officers with offline collection, mobile wallet and payment gateway integration, SMS gateway automation, credit bureau checks, fixed deposit and DPS products, micro-insurance, HR and payroll, fixed assets, multi-currency and member self-service portal.
 

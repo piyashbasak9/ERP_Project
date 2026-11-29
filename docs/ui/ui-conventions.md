@@ -6,6 +6,18 @@ The route registry classifies **317 routes**: **149 page routes** and **168 non-
 
 Before-status values are based on the prior code review, not a saved screenshot baseline. The earlier responsive snapshot used a different detector and route set, so its counts are not directly comparable; current responsive results are in [responsive-report.md](./responsive-report.md).
 
+## Workspace convention
+
+The header workspace switcher is a pill on desktop and moves to the top of the
+phone drawer. Its selection is remembered per user and session. The Microfinance
+workspace keeps existing URLs and menus. The Business workspace replaces the
+top menu with a Business dashboard and a permission-filtered `System` menu.
+Shared areas remain under their existing paths and permissions.
+
+Every route has a workspace and UI type. Routes without a workspace or UI type
+fail the route/UI registry tests. Business routes use `/business/...` and
+`business_<resource>_<action>` names. Direct access remains default-deny.
+
 ## Convention checklist
 
 1. **Shell:** shared organization header and name, permission-derived menu, status bar with PRT timer and organization text; no legacy sidebar.

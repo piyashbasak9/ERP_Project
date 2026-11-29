@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
@@ -138,6 +139,46 @@ class UserPreference(models.Model):
 
     class Meta:
         db_table = "user_preferences"
+
+
+class BusinessSettings(models.Model):
+    currency = models.CharField(max_length=3, default='BDT')
+    tax_rates = models.JSONField(default=list)
+    invoice_prefix = models.CharField(max_length=20, default='INV')
+    invoice_next_number = models.PositiveBigIntegerField(default=1)
+    negative_stock_allowed = models.BooleanField(default=False)
+    price_floor_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ('none', 'No floor'),
+            ('cost', 'Selling price cannot fall below cost'),
+        ],
+        default='cost',
+    )
+    expense_approval_limit = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
+
+    class Meta:
+        db_table = 'business_settings'
+
+    def clean(self):
+        if len(self.currency) != 3 or not self.currency.isalpha():
+            raise ValidationError({'currency': 'Enter a three-letter currency code.'})
+        if not isinstance(self.tax_rates, list):
+            raise ValidationError({'tax_rates': 'Enter tax rates as a JSON list.'})
+        for rate in self.tax_rates:
+            if not isinstance(rate, (int, float, Decimal)) or rate < 0:
+                raise ValidationError({'tax_rates': 'Tax rates must be non-negative numbers.'})
+        if not self.invoice_prefix:
+            raise ValidationError({'invoice_prefix': 'Invoice prefix is required.'})
+        if self.expense_approval_limit < 0:
+            raise ValidationError({'expense_approval_limit': 'Approval limit cannot be negative.'})
+
+    def __str__(self):
+        return 'Business settings'
 
 
 class BusinessRules(models.Model):

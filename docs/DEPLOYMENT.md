@@ -1,5 +1,38 @@
 # Ubuntu Linux Deployment Runbook
 
+## Render, Neon and object storage (demo/test topology)
+
+Render free web services may be used only for fake-data demos and tests. They
+sleep when idle, have no persistent disk and must not run customer or KYC data.
+The application does not run background workers on the free tier. External
+schedulers can invoke an authenticated management-job endpoint in later phases.
+
+Configure Neon as the PostgreSQL host and use the pooled connection only with:
+
+```text
+DB_SSLMODE=require
+DISABLE_SERVER_SIDE_CURSORS=True
+```
+
+Verify `select_for_update()` and locked transaction behavior through PostgreSQL
+tests even on Neon pooling. Neon pooling does not remove row-lock or atomic
+transaction requirements.
+
+Configure private S3-compatible storage (Cloudflare R2 or Backblaze B2):
+
+```text
+S3_ENDPOINT_URL=https://account-id.r2.cloudflarestorage.com
+S3_BUCKET_NAME=private-erp-uploads
+S3_ACCESS_KEY_ID=<restricted access key>
+S3_SECRET_ACCESS_KEY=<restricted secret>
+S3_REGION=auto
+```
+
+The bucket must be private and public URL access must be disabled. No bucket
+credential or customer file belongs in Git. Member, KYC, product and receipt
+downloads remain in the authenticated branch-scoped Django view. Signed URLs
+expire in five minutes or less.
+
 This runbook deploys the ERP application directly on an Ubuntu 24.04 LTS server.
 It uses systemd, Gunicorn, Nginx, PostgreSQL, Redis and versioned release
 directories. No production hostname, credential, or secret is included here.

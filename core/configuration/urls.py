@@ -8,6 +8,16 @@ app_name = "configuration"
 
 urlpatterns = [
     path("", views.index, name="Module_Settings_index"),
+    path(
+        "business/",
+        views.business_settings,
+        name="Module_Settings_business",
+    ),
+    path(
+        "business/save/",
+        views.save_business_settings,
+        name="Module_Settings_business_save",
+    ),
     path("system/", views.system_configuration, name="Module_Settings_system"),
     path("system/logo/", views.system_logo, name="Module_Settings_system_logo"),
     path(
