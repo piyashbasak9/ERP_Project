@@ -16,7 +16,10 @@ PRODUCTION_SETTING_NAMES = (
     "ALLOWED_HOSTS",
     "AXES_FAILURE_LIMIT",
     "AXES_ENABLED",
+    "MFA_ENFORCEMENT_MODE",
     "MFA_ENFORCEMENT_ENABLED",
+    "MFA_ISSUER",
+    "MFA_TOTP_VALID_WINDOW",
     "DATABASES",
     "CSRF_TRUSTED_ORIGINS",
 )
@@ -69,10 +72,17 @@ def production_setting_violations(values, *, local_settings_path):
         "AXES_ENABLED", True
     ) is False:
         violations.append("login lockout enforcement must be enabled")
-    if values.get("MFA_ENFORCEMENT_ENABLED") is not True:
+    if (
+        values.get("MFA_ENFORCEMENT_MODE") != "all"
+        or values.get("MFA_ENFORCEMENT_ENABLED") is not True
+    ):
         violations.append(
-            "MFA enforcement is unavailable or disabled; production is blocked"
+            "MFA_ENFORCEMENT_MODE must be 'all'; production is blocked"
         )
+    if not values.get("MFA_ISSUER"):
+        violations.append("MFA_ISSUER must be configured")
+    if values.get("MFA_TOTP_VALID_WINDOW") not in {0, 1}:
+        violations.append("MFA_TOTP_VALID_WINDOW must be 0 or 1")
     local_settings = Path(local_settings_path)
     if local_settings.exists() or local_settings.is_symlink():
         violations.append("ERP/local_settings.py must not be present")

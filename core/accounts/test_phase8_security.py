@@ -187,8 +187,8 @@ class HealthEndpointTests(TestCase):
         self.assertRegex(response['X-Request-ID'], r'^[0-9a-f]{32}$')
 
 
-class LoginWithoutMFATests(TestCase):
-    def test_superuser_login_goes_directly_to_home_without_second_factor(self):
+class NonProductionLoginTests(TestCase):
+    def test_nonproduction_superuser_login_uses_password_only(self):
         user = User.objects.create_superuser(
             username='login-without-mfa-admin',
             email='login-without-mfa@example.invalid',
@@ -204,11 +204,13 @@ class LoginWithoutMFATests(TestCase):
         self.assertEqual(self.client.get('/').status_code, 200)
         self.assertNotIn('mfa_verified_at', self.client.session)
 
-    def test_mfa_routes_are_not_registered(self):
+    def test_enrollment_and_verification_routes_are_registered_without_reset(self):
         for route_name in (
             'accounts:Module_Auth_mfa_setup',
             'accounts:Module_Auth_mfa_verify',
-            'accounts:Module_Auth_mfa_reset',
         ):
-            with self.subTest(route_name=route_name), self.assertRaises(NoReverseMatch):
-                reverse(route_name, args=[1] if route_name.endswith('mfa_reset') else [])
+            with self.subTest(route_name=route_name):
+                self.assertTrue(reverse(route_name))
+
+        with self.assertRaises(NoReverseMatch):
+            reverse('accounts:Module_Auth_mfa_reset', args=[1])

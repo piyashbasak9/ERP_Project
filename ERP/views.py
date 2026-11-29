@@ -14,6 +14,7 @@ from redis.exceptions import RedisError
 
 from core.accounts.models import Permission
 from core.branch.models import Member
+from core.common.workspaces import BUSINESS, MICROFINANCE
 
 logger = logging.getLogger(__name__)
 
@@ -189,6 +190,13 @@ def _dashboard_cards(request):
 
 
 def home(request):
+    if request.user.is_authenticated and not request.user.is_superuser:
+        from core.common.context_processors import _available_workspaces
+
+        available_workspaces = _available_workspaces(request.user)
+        if BUSINESS in available_workspaces and MICROFINANCE not in available_workspaces:
+            return redirect('business:business_dashboard')
+
     preference = getattr(request, "user_preference", None)
     landing_page = preference.default_landing_page if preference else "/"
     landing_routes = {

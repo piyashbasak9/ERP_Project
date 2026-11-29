@@ -11,7 +11,7 @@ import os
 
 # Replace this placeholder in your ignored local_settings.py with a generated,
 # persistent development-only key. Do not reuse a production key.
-SECRET_KEY = "replace-with-a-generated-development-only-secret"
+SECRET_KEY = "replace-with-a-generated-development-only-secret"  # nosec B105
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 CSRF_TRUSTED_ORIGINS = [

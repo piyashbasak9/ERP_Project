@@ -6,12 +6,24 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
+from core.common.storage_config import (
+    PRIVATE_S3_URL_EXPIRE_SECONDS,
+    private_s3_environment,
+)
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 REDIS_URL = os.environ.get("REDIS_URL")
 LOCAL_SETTINGS_PATH = BASE_DIR / "ERP" / "local_settings.py"
+MFA_ENFORCEMENT_MODE = os.environ.get(
+    'MFA_ENFORCEMENT_MODE',
+    'disabled' if os.environ.get('DJANGO_ENV', 'local') != 'production' else '',
+).strip().lower()
+MFA_ENFORCEMENT_ENABLED = MFA_ENFORCEMENT_MODE == 'all'
+MFA_ISSUER = os.environ.get('MFA_ISSUER', 'ERP Management System').strip()
+MFA_TOTP_VALID_WINDOW = int(os.environ.get('MFA_TOTP_VALID_WINDOW', '1'))
 
 def resolve_database_ssl_options(debug, requested_mode=None, ca_path=None):
     ca_path = (ca_path or "").strip()
@@ -191,19 +203,24 @@ STORAGES = {
     },
 }
 
-S3_ENDPOINT_URL = os.environ.get('S3_ENDPOINT_URL', '').strip()
-if S3_ENDPOINT_URL:
+DJANGO_ENV = os.environ.get('DJANGO_ENV', 'local').strip().lower()
+S3_ENVIRONMENT = private_s3_environment(
+    os.environ,
+    production=DJANGO_ENV == 'production',
+)
+
+if S3_ENVIRONMENT is not None:
     STORAGES['default'] = {
         'BACKEND': 'storages.backends.s3.S3Storage',
     }
-    AWS_S3_ENDPOINT_URL = S3_ENDPOINT_URL
-    AWS_STORAGE_BUCKET_NAME = os.environ.get('S3_BUCKET_NAME', '').strip()
-    AWS_ACCESS_KEY_ID = os.environ.get('S3_ACCESS_KEY_ID', '').strip()
-    AWS_SECRET_ACCESS_KEY = os.environ.get('S3_SECRET_ACCESS_KEY', '').strip()
-    AWS_S3_REGION_NAME = os.environ.get('S3_REGION', '').strip() or None
-    AWS_DEFAULT_ACL = None
+    AWS_S3_ENDPOINT_URL = S3_ENVIRONMENT['S3_ENDPOINT_URL']
+    AWS_STORAGE_BUCKET_NAME = S3_ENVIRONMENT['S3_BUCKET_NAME']
+    AWS_ACCESS_KEY_ID = S3_ENVIRONMENT['S3_ACCESS_KEY_ID']
+    AWS_SECRET_ACCESS_KEY = S3_ENVIRONMENT['S3_SECRET_ACCESS_KEY']
+    AWS_S3_REGION_NAME = S3_ENVIRONMENT['S3_REGION']
+    AWS_DEFAULT_ACL = 'private'
     AWS_QUERYSTRING_AUTH = True
-    AWS_QUERYSTRING_EXPIRE = 300
+    AWS_QUERYSTRING_EXPIRE = PRIVATE_S3_URL_EXPIRE_SECONDS
     AWS_S3_FILE_OVERWRITE = False
     AWS_S3_SIGNATURE_VERSION = 's3v4'
 

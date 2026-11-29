@@ -8,6 +8,8 @@ app_name = 'accounts'
 urlpatterns = [
     path('workspace/switch/', views.switch_workspace, name='Module_Workspace_switch'),
     path('login/', views.CustomLoginView.as_view(), name='Module_Auth_login'),
+    path('mfa/setup/', views.mfa_setup, name='Module_Auth_mfa_setup'),
+    path('mfa/verify/', views.mfa_verify, name='Module_Auth_mfa_verify'),
     path('logout/', views.logout_view, name='Module_Auth_logout'),
     path(
         'password/change/',

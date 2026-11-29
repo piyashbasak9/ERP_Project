@@ -18,20 +18,37 @@ def get_route_workspace(route_name):
         return BUSINESS
     if route_name in {
         'Module_Auth_login',
+        'Module_Auth_mfa_setup',
+        'Module_Auth_mfa_verify',
         'Module_Auth_logout',
         'Module_Auth_change_password',
         'Module_Auth_change_password_done',
         'Module_Home_home',
         'health',
         'favicon',
+        'Module_Workspace_switch',
     }:
         return SYSTEM
-    if route_name.startswith((
-        'Module_',
-        'Module_',
-    )) or ':' in route_name:
-        if route_name.startswith(('Module_Auth_', 'Module_Settings_', 'Module_Audit_', 'Module_Notifications_', 'Module_Import_', 'Module_Branch_index_branch', 'Module_Branch_add_branch', 'Module_Branch_edit_branch', 'Module_Branch_delete_branch', 'Module_Branch_tree', 'Module_Branch_switch')):
-            return SYSTEM
+    if route_name.startswith('admin:'):
+        return SYSTEM
+    if route_name.startswith(
+        (
+            'Module_Auth_',
+            'Module_Settings_',
+            'Module_Audit_',
+            'Module_Notifications_',
+            'Module_Import_',
+        )
+    ) or route_name in {
+        'Module_Branch_index_branch',
+        'Module_Branch_add_branch',
+        'Module_Branch_edit_branch',
+        'Module_Branch_delete_branch',
+        'Module_Branch_tree',
+        'Module_Branch_switch',
+    }:
+        return SYSTEM
+    if route_name.startswith(('Module_', 'API_')) or ':' in route_name:
         return MICROFINANCE
     return None
 
@@ -43,26 +60,20 @@ def get_request_workspace(request):
         route_name = resolve(request.path_info).url_name
     except Resolver404:
         route_name = None
-    return get_route_workspace(route_name) or request.session.get(
+    route_workspace = get_route_workspace(route_name)
+    if route_workspace in {MICROFINANCE, BUSINESS}:
+        return route_workspace
+    return request.session.get(
         'active_workspace',
         getattr(request.user, 'last_workspace', MICROFINANCE),
     )
 
 
 def validate_route_registry():
-    from django.urls import get_resolver
+    from .ui_registry import get_ui_route_registry
 
     missing = []
-
-    def collect(pattern, prefix=''):
-        for child in getattr(pattern, 'url_patterns', []):
-            from django.urls import URLPattern, URLResolver
-
-            if isinstance(child, URLPattern):
-                if child.name and get_route_workspace(child.name) is None:
-                    missing.append((child.name, prefix + str(child.pattern)))
-            elif isinstance(child, URLResolver):
-                collect(child, prefix + str(child.pattern))
-
-    collect(get_resolver())
+    for name, route in get_ui_route_registry().items():
+        if not route['workspace'] or not route['type']:
+            missing.append((name, route['path']))
     return missing

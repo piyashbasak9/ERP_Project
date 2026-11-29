@@ -155,23 +155,35 @@ def save_organization_configuration(request):
 
 @require_GET
 def organization_logo(request):
-    logo = get_organization_configuration().logo
+    configuration = get_organization_configuration()
+    logo = configuration.logo
     if not logo:
         raise Http404("No organization logo is configured.")
     content_type = mimetypes.guess_type(logo.name)[0] or "application/octet-stream"
     return private_media_response(
-        logo, content_type=content_type, filename=logo.name, disposition="inline"
+        logo,
+        content_type=content_type,
+        filename=logo.name,
+        audit_entity="OrganizationConfigurationLogo",
+        audit_id=configuration.pk,
+        disposition="inline",
     )
 
 
 @require_GET
 def system_logo(request):
-    logo = get_system_configuration().logo
+    configuration = get_system_configuration()
+    logo = configuration.logo
     if not logo:
         raise Http404("No application logo is configured.")
     content_type = mimetypes.guess_type(logo.name)[0] or "application/octet-stream"
     return private_media_response(
-        logo, content_type=content_type, filename=logo.name, disposition="inline"
+        logo,
+        content_type=content_type,
+        filename=logo.name,
+        audit_entity="SystemConfigurationLogo",
+        audit_id=configuration.pk,
+        disposition="inline",
     )
 
 

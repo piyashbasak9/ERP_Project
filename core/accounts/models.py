@@ -79,6 +79,21 @@ class CustomUser(AbstractUser):
         return self.username
 
 
+class UserMFADevice(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='mfa_device',
+    )
+    encrypted_secret = models.CharField(max_length=255)
+    last_verified_counter = models.PositiveBigIntegerField(default=0)
+    verified_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'account_user_mfa_devices'
+
+
 class Permission(models.Model):
     class Meta:
         db_table = 'permissions'

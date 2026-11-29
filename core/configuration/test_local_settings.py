@@ -106,7 +106,10 @@ class ProductionSettingsGuardTests(TestCase):
             "ALLOWED_HOSTS": ["erp.example.test"],
             "AXES_FAILURE_LIMIT": 5,
             "AXES_ENABLED": True,
+            "MFA_ENFORCEMENT_MODE": "all",
             "MFA_ENFORCEMENT_ENABLED": True,
+            "MFA_ISSUER": "Test issuer",
+            "MFA_TOTP_VALID_WINDOW": 1,
             "DATABASES": {
                 "default": {"OPTIONS": {"sslmode": "verify-full"}}
             },
@@ -135,6 +138,7 @@ class ProductionSettingsGuardTests(TestCase):
             ("AXES_FAILURE_LIMIT", 0),
             ("AXES_ENABLED", False),
             ("MFA_ENFORCEMENT_ENABLED", False),
+            ("MFA_ENFORCEMENT_MODE", "disabled"),
             (
                 "DATABASES",
                 {"default": {"OPTIONS": {"sslmode": "prefer"}}},
@@ -171,6 +175,6 @@ class ProductionSettingsGuardTests(TestCase):
         values = self.safe_values | {"MFA_ENFORCEMENT_ENABLED": False}
 
         with self.assertRaisesRegex(
-            ImproperlyConfigured, "MFA enforcement is unavailable or disabled"
+            ImproperlyConfigured, "MFA_ENFORCEMENT_MODE must be 'all'"
         ):
             validate_production_settings(values, local_settings_path=self.local_path)

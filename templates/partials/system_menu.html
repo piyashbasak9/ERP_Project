@@ -1,0 +1,31 @@
+{% load rbac %}
+{% can 'Module_Branch_index_branch' as can_view_branches %}
+{% can 'Module_Auth_list_roles' as can_list_roles %}
+{% can 'Module_Auth_list_users' as can_list_users %}
+{% can 'Module_Settings_index' as can_settings %}
+{% can 'Module_Settings_preferences' as can_preferences %}
+{% can 'Module_Settings_business' as can_business_settings %}
+{% can 'Module_Audit_logs' as can_audit %}
+{% can 'Module_Audit_events' as can_audit_events %}
+{% can 'Module_Audit_dashboard' as can_audit_dashboard %}
+{% can 'Module_Import_list' as can_imports %}
+{% can 'Module_Notifications_list' as can_notifications %}
+{% if user.is_authenticated or can_view_branches or can_list_roles or can_list_users or can_settings or can_preferences or can_business_settings or can_audit or can_audit_events or can_audit_dashboard or can_imports or can_notifications %}
+<li class="dropdown">
+    <button class="erp-menu-link dropdown-toggle{% if '/accounts/' in request.path or '/branch/' in request.path and '/members/' not in request.path or '/settings/' in request.path or '/audit/' in request.path or '/imports/' in request.path or '/notifications/' in request.path %} active{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false">System</button>
+    <ul class="dropdown-menu">
+        {% if can_view_branches %}<li><a class="dropdown-item" href="{% url 'branch:Module_Branch_index_branch' %}">Branches</a></li>{% endif %}
+        {% if can_list_roles %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_roles' %}">Roles</a></li>{% endif %}
+        {% if can_list_users %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_users' %}">Users</a></li>{% endif %}
+        {% if can_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_index' %}">Settings</a></li>{% endif %}
+        {% if can_preferences %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_preferences' %}">Profile preferences</a></li>{% endif %}
+        {% if can_business_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_business' %}?popup=1">Business settings</a></li>{% endif %}
+        {% if can_audit %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_logs' %}">Audit</a></li>{% endif %}
+        {% if can_audit_events %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_events' %}">Audit events</a></li>{% endif %}
+        {% if can_audit_dashboard %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_dashboard' %}">Audit dashboard</a></li>{% endif %}
+        {% if can_imports %}<li><a class="dropdown-item" href="{% url 'bulk_imports:Module_Import_list' %}">Imports</a></li>{% endif %}
+        {% if can_notifications %}<li><a class="dropdown-item" href="{% url 'notifications:Module_Notifications_list' %}">Notifications</a></li>{% endif %}
+        {% if user.is_authenticated %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_change_password' %}">Profile and password</a></li>{% endif %}
+    </ul>
+</li>
+{% endif %}

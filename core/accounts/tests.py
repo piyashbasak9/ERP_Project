@@ -104,6 +104,47 @@ class RoutePermissionTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_workspace_visibility_switching_and_direct_url_use_role_permissions(self):
+        business_url = reverse('business:business_dashboard')
+        switch_url = reverse('accounts:Module_Workspace_switch')
+        denied_page = self.client.get(business_url)
+        denied_switch = self.client.post(switch_url, {'workspace': 'business'})
+
+        self.assertEqual(denied_page.status_code, 403)
+        self.assertEqual(denied_switch.status_code, 403)
+        self.assertNotContains(
+            self.client.get('/'),
+            'value="business"',
+        )
+
+        self.grant_routes('business_dashboard')
+        available = self.client.get(business_url)
+        self.assertEqual(available.status_code, 200)
+        self.assertContains(available, 'value="business"')
+        switched = self.client.post(switch_url, {'workspace': 'business'})
+
+        self.assertEqual(switched.status_code, 302)
+        self.assertEqual(switched['Location'], business_url)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.last_workspace, 'business')
+        self.assertEqual(self.client.session['active_workspace'], 'business')
+        dashboard = self.client.get(business_url)
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertEqual(dashboard.context['active_workspace'], 'business')
+
+    def test_switching_to_a_workspace_without_permission_is_denied(self):
+        self.grant_routes('Module_Members_list')
+        switch_url = reverse('accounts:Module_Workspace_switch')
+        home = self.client.get('/')
+        self.assertEqual(home.status_code, 200)
+        self.assertContains(home, 'value="microfinance"')
+        self.assertNotContains(home, 'value="business"')
+
+        response = self.client.post(switch_url, {'workspace': 'business'})
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.session.get('active_workspace'), None)
+
     def test_module_menu_contains_only_permitted_page_routes(self):
         self.grant_routes('Module_Branch_index_branch')
 

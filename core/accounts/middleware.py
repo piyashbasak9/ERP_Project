@@ -13,13 +13,20 @@ from core.common.popup import popup_json_response
 
 from .models import UserRole
 
-PUBLIC_ROUTE_NAMES = {'Module_Auth_login', 'favicon', 'health'}
+PUBLIC_ROUTE_NAMES = {
+    'Module_Auth_login',
+    'Module_Auth_mfa_setup',
+    'Module_Auth_mfa_verify',
+    'favicon',
+    'health',
+}
 logger = logging.getLogger(__name__)
 AUTHENTICATED_ONLY_ROUTE_NAMES = {
     'Module_Home_home',
     'Module_Auth_logout',
     'Module_Auth_change_password',
     'Module_Auth_change_password_done',
+    'Module_Workspace_switch',
     'Module_Branch_switch',
     'Module_Branch_quick_search',
     'Module_Settings_organization_logo',
@@ -114,6 +121,23 @@ class URLPermissionMiddleware:
                 'This route is not classified.',
             )
 
+        registered_route = None
+        if not route_name.startswith('admin:'):
+            from core.common.ui_registry import get_ui_route_registry
+
+            registered_route = get_ui_route_registry().get(route_name)
+            if (
+                registered_route is None
+                or not registered_route['workspace']
+                or not registered_route['type']
+            ):
+                return self._deny(
+                    request,
+                    route_name,
+                    'route workspace and type are required',
+                    'This route is not classified.',
+                )
+
         try:
             user_role = UserRole.objects.select_related('role').get(user=request.user)
         except UserRole.DoesNotExist:
@@ -129,6 +153,17 @@ class URLPermissionMiddleware:
             is_active=True,
             route_name=route_name,
         ).exists()
+        if (
+            not allowed_routes
+            and registered_route is not None
+            and registered_route['workspace'] == 'business'
+            and route_name == 'business_dashboard'
+        ):
+            allowed_routes = user_role.role.permissions.filter(
+                is_allowed=True,
+                is_active=True,
+                route_name__startswith='business_',
+            ).exists()
         if allowed_routes:
             return self.get_response(request)
 
