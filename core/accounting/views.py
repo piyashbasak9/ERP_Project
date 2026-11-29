@@ -34,6 +34,7 @@ from .forms import (
     TrialBalanceForm,
 )
 from .models import (
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     AccountReconciliation,
@@ -56,7 +57,9 @@ JournalLineFormSet = formset_factory(
 @require_GET
 def account_list(request):
     branch_ids = request.user.accessible_branch_ids(request.active_branch_id)
-    accounts = Account.objects.select_related('parent').all()
+    accounts = Account.objects.filter(
+        ledger_id=MICROFINANCE_LEDGER_CODE
+    ).select_related('parent')
     code = request.GET.get('code', '').strip()
     name = request.GET.get('name', '').strip()
     if code:
@@ -96,6 +99,7 @@ def account_list(request):
         )
         for row in JournalLine.objects.filter(
             entry__branch_id__in=branch_ids,
+            entry__ledger_id=MICROFINANCE_LEDGER_CODE,
             entry__status=JournalEntry.STATUS_POSTED,
         ).values('account_id').annotate(
             debit=Sum('debit'),
@@ -242,7 +246,9 @@ def account_form(request, pk=None):
 
 @require_GET
 def fiscal_year_list(request):
-    years = FiscalYear.objects.prefetch_related('periods').all()
+    years = FiscalYear.objects.filter(
+        ledger_id=MICROFINANCE_LEDGER_CODE
+    ).prefetch_related('periods')
     return render(request, 'accounting/fiscal_year_list.html', {'years': years})
 
 
@@ -304,7 +310,9 @@ def period_form(request):
 
 @require_GET
 def system_account_list(request):
-    mappings = SystemAccountMapping.objects.select_related('account')
+    mappings = SystemAccountMapping.objects.filter(
+        ledger_id=MICROFINANCE_LEDGER_CODE
+    ).select_related('account')
     key = request.GET.get('key', '').strip()
     account = request.GET.get('account', '').strip()
     if key:
@@ -446,7 +454,9 @@ def close_period(request, pk):
 
 @require_GET
 def journal_entry_list(request):
-    queryset = JournalEntry.objects.select_related(
+    queryset = JournalEntry.objects.filter(
+        ledger_id=MICROFINANCE_LEDGER_CODE
+    ).select_related(
         'branch', 'created_by', 'posted_by', 'fiscal_year', 'period'
     ).annotate(
         debit_total=Sum('lines__debit'),
@@ -649,7 +659,9 @@ def journal_entry_create(request):
 @require_GET
 def journal_entry_detail(request, pk):
     entry = get_object_or_404(
-        JournalEntry.objects.select_related(
+        JournalEntry.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE
+        ).select_related(
             'branch', 'fiscal_year', 'period', 'created_by', 'posted_by', 'reversal_of'
         ).prefetch_related('lines__account'),
         pk=pk,
@@ -676,7 +688,11 @@ def journal_entry_post(request, pk):
 
 @require_http_methods(['GET', 'POST'])
 def journal_entry_reverse(request, pk):
-    entry = get_object_or_404(JournalEntry.objects, pk=pk)
+    entry = get_object_or_404(
+        JournalEntry.objects,
+        pk=pk,
+        ledger_id=MICROFINANCE_LEDGER_CODE,
+    )
     form = ReversalForm(request.POST or None, initial={'reversal_date': timezone.localdate()})
     if request.method == 'POST' and form.is_valid():
         try:
@@ -720,6 +736,7 @@ def trial_balance(request):
             start_date=form.cleaned_data['start_date'],
             end_date=form.cleaned_data['end_date'],
             branch_ids=branch_ids,
+            ledger=MICROFINANCE_LEDGER_CODE,
         )
     return render(request, 'accounting/trial_balance.html', {
         'form': form,
@@ -732,7 +749,10 @@ def reconciliation_list(request):
     branch_ids = request.user.accessible_branch_ids(request.active_branch_id)
     reconciliations = AccountReconciliation.objects.select_related(
         'branch', 'account', 'prepared_by', 'reconciled_by'
-    ).filter(branch_id__in=branch_ids)
+    ).filter(
+        branch_id__in=branch_ids,
+        ledger_id=MICROFINANCE_LEDGER_CODE,
+    )
     branch = request.GET.get('branch', '').strip()
     account = request.GET.get('account', '').strip()
     status = request.GET.get('status', '').strip()

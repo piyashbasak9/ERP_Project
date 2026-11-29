@@ -12,12 +12,14 @@ from core.accounts.permission_utils import sync_permissions
 from core.branch.models import Branch
 
 from .models import (
+    BUSINESS_LEDGER_CODE,
     Account,
     AccountingPeriod,
     AccountReconciliation,
     FiscalYear,
     JournalEntry,
     JournalLine,
+    Ledger,
     SystemAccountMapping,
 )
 from .services import JournalService, ReconciliationService, build_trial_balance
@@ -125,6 +127,61 @@ class JournalServiceTests(TestCase):
         self.assertEqual(report['totals']['credit'], Decimal('125.50'))
         self.assertEqual(report['totals']['closing_debit'], Decimal('125.50'))
         self.assertEqual(report['totals']['closing_credit'], Decimal('125.50'))
+
+    def test_business_post_is_isolated_from_microfinance_trial_balance(self):
+        business = Ledger.objects.get(code=BUSINESS_LEDGER_CODE)
+        fiscal_year = FiscalYear.objects.create(
+            ledger=business,
+            name='Business FY 2025',
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 12, 31),
+        )
+        AccountingPeriod.objects.create(
+            ledger=business,
+            fiscal_year=fiscal_year,
+            number=1,
+            name='Business annual period',
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 12, 31),
+        )
+        cash = Account.objects.create(
+            ledger=business,
+            code='BUS-CASH-T',
+            name='Test business cash',
+            account_type=Account.ASSET,
+            normal_balance=Account.DEBIT,
+        )
+        revenue = Account.objects.create(
+            ledger=business,
+            code='BUS-SALES-T',
+            name='Test business sales',
+            account_type=Account.INCOME,
+            normal_balance=Account.CREDIT,
+        )
+        service = JournalService(self.request, ledger=BUSINESS_LEDGER_CODE)
+        entry = service.create_entry(
+            branch_id=self.branch.pk,
+            journal_date=date(2025, 2, 1),
+            narration='Business test posting',
+        )
+        service.add_line(entry_id=entry.pk, account_id=cash.pk, debit=Decimal('125.50'))
+        service.add_line(entry_id=entry.pk, account_id=revenue.pk, credit=Decimal('125.50'))
+        service.post(entry_id=entry.pk)
+
+        microfinance_report = build_trial_balance(
+            start_date=date(2025, 2, 1),
+            end_date=date(2025, 2, 28),
+            branch_ids={self.branch.pk},
+            ledger='microfinance',
+        )
+        business_report = build_trial_balance(
+            start_date=date(2025, 2, 1),
+            end_date=date(2025, 2, 28),
+            branch_ids={self.branch.pk},
+            ledger=BUSINESS_LEDGER_CODE,
+        )
+        self.assertEqual(microfinance_report['totals']['debit'], Decimal('0.00'))
+        self.assertEqual(business_report['totals']['debit'], Decimal('125.50'))
 
     def test_posted_status_cannot_be_set_outside_the_journal_service(self):
         entry = self.create_balanced_entry()

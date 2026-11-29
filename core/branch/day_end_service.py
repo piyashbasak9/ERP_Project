@@ -74,6 +74,7 @@ class BranchDayService:
             status=SavingsTransaction.STATUS_PENDING,
         ).count()
         mapping = SystemAccountMapping.objects.filter(
+            ledger_id='microfinance',
             key="cash_in_hand", account__is_active=True
         ).select_related("account").first()
         if mapping is None:

@@ -1565,6 +1565,7 @@ class LoanService:
             if debit == ZERO and credit == ZERO:
                 continue
             account = SystemAccountMapping.objects.select_related("account").filter(
+                ledger_id="microfinance",
                 key=mapping_key
             ).values_list("account_id", flat=True).first()
             if account is None:

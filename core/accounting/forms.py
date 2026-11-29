@@ -8,6 +8,7 @@ from django.utils import timezone
 from core.branch.models import Branch
 
 from .models import (
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     FiscalYear,
@@ -36,7 +37,10 @@ class AccountForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['parent'].queryset = Account.objects.filter(is_active=True).exclude(pk=self.instance.pk)
+        self.fields['parent'].queryset = Account.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
+            is_active=True,
+        ).exclude(pk=self.instance.pk)
         self.fields['parent'].required = False
 
     def clean(self):
@@ -79,7 +83,10 @@ class AccountingPeriodForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['fiscal_year'].queryset = FiscalYear.objects.filter(is_closed=False)
+        self.fields['fiscal_year'].queryset = FiscalYear.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
+            is_closed=False,
+        )
 
 
 class SystemAccountMappingForm(forms.ModelForm):
@@ -94,6 +101,7 @@ class SystemAccountMappingForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['account'].queryset = Account.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
             is_active=True,
             allows_direct_posting=True,
         ).order_by('code')
@@ -159,6 +167,7 @@ class JournalLineForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['account'].queryset = Account.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
             is_active=True,
             allows_direct_posting=True,
         ).order_by('code')

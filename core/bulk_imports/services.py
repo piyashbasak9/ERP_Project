@@ -316,6 +316,7 @@ def validate_batch(batch):
         required_mappings = {
             mapping.key: mapping
             for mapping in SystemAccountMapping.objects.select_related("account").filter(
+                ledger_id="microfinance",
                 key__in=("loans_to_members", "opening_balance_equity"),
                 account__is_active=True,
                 account__allows_direct_posting=True,

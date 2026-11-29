@@ -978,6 +978,7 @@ class SavingsService:
     @staticmethod
     def _mapping(key):
         mapping = SystemAccountMapping.objects.select_related('account').filter(
+            ledger_id='microfinance',
             key=key,
             account__is_active=True,
             account__allows_direct_posting=True,

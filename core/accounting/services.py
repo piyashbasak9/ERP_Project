@@ -10,6 +10,7 @@ from core.audit.services import log_action
 from core.branch.models import Branch, BranchClosedDay
 
 from .models import (
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     AccountReconciliation,
@@ -23,8 +24,9 @@ ZERO = Decimal('0.00')
 
 
 class JournalService:
-    def __init__(self, request):
+    def __init__(self, request, *, ledger=MICROFINANCE_LEDGER_CODE):
         self.request = request
+        self.ledger = ledger
 
     @transaction.atomic
     def create_entry(
@@ -57,8 +59,13 @@ class JournalService:
             idempotency_key=idempotency_key,
         ).first()
         if existing_entry:
-            if existing_entry.branch_id != branch_id:
-                raise ValidationError({'idempotency_key': 'This key was already used for another branch.'})
+            if (
+                existing_entry.branch_id != branch_id
+                or existing_entry.ledger_id != self.ledger
+            ):
+                raise ValidationError({
+                    'idempotency_key': 'This key was already used for another branch or ledger.'
+                })
             existing_entry._idempotent_replay = True
             return existing_entry
 
@@ -67,12 +74,14 @@ class JournalService:
             raise ValidationError({'branch': 'The selected branch is not active.'})
         self._ensure_business_date_open(branch_id, journal_date)
         fiscal_year = FiscalYear.objects.select_for_update().filter(
+            ledger_id=self.ledger,
             start_date__lte=journal_date,
             end_date__gte=journal_date,
         ).first()
         if fiscal_year is None or fiscal_year.is_closed:
             raise ValidationError({'journal_date': 'No open fiscal year contains this date.'})
         period = AccountingPeriod.objects.select_for_update().filter(
+            ledger_id=self.ledger,
             fiscal_year=fiscal_year,
             start_date__lte=journal_date,
             end_date__gte=journal_date,
@@ -82,6 +91,7 @@ class JournalService:
 
         sequence, _ = VoucherSequence.unscoped.get_or_create(
             branch=branch,
+            ledger_id=self.ledger,
             fiscal_year=fiscal_year,
             voucher_type=voucher_type,
             defaults={'next_number': 1},
@@ -96,6 +106,7 @@ class JournalService:
 
         entry = JournalEntry(
             branch=branch,
+            ledger_id=self.ledger,
             fiscal_year=fiscal_year,
             period=period,
             voucher_type=voucher_type,
@@ -126,6 +137,7 @@ class JournalService:
         if entry is None:
             raise JournalEntry.DoesNotExist
         self._ensure_branch_access(entry.branch_id)
+        self._ensure_entry_ledger(entry)
         if entry.status != JournalEntry.STATUS_DRAFT:
             raise ValidationError('Journal lines can only be changed on draft entries.')
         if not isinstance(debit, Decimal) or not isinstance(credit, Decimal):
@@ -133,6 +145,7 @@ class JournalService:
 
         account = Account.objects.select_for_update().filter(
             pk=account_id,
+            ledger_id=self.ledger,
             is_active=True,
             allows_direct_posting=True,
         ).first()
@@ -155,6 +168,7 @@ class JournalService:
         if entry is None:
             raise JournalEntry.DoesNotExist
         self._ensure_branch_access(entry.branch_id)
+        self._ensure_entry_ledger(entry)
         if entry.status != JournalEntry.STATUS_DRAFT or not entry.requires_approval:
             raise ValidationError('This journal entry is not awaiting approval.')
         self._validate_balanced_entry(entry)
@@ -175,6 +189,7 @@ class JournalService:
         if entry is None:
             raise JournalEntry.DoesNotExist
         self._ensure_branch_access(entry.branch_id)
+        self._ensure_entry_ledger(entry)
         if entry.status not in {JournalEntry.STATUS_DRAFT, JournalEntry.STATUS_PENDING}:
             raise ValidationError('Only draft journal entries may be posted.')
         if entry.requires_approval:
@@ -230,6 +245,7 @@ class JournalService:
         if entry is None:
             raise JournalEntry.DoesNotExist
         self._ensure_branch_access(entry.branch_id)
+        self._ensure_entry_ledger(entry)
         if entry.status not in {JournalEntry.STATUS_DRAFT, JournalEntry.STATUS_PENDING}:
             raise ValidationError('Only draft or pending entries may be cancelled.')
         if not reason.strip():
@@ -254,6 +270,7 @@ class JournalService:
         if original is None:
             raise JournalEntry.DoesNotExist
         self._ensure_branch_access(original.branch_id)
+        self._ensure_entry_ledger(original)
         if original.status != JournalEntry.STATUS_POSTED:
             raise ValidationError('Only posted journal entries can be reversed.')
         if hasattr(original, 'reversal_entry'):
@@ -292,6 +309,10 @@ class JournalService:
         ):
             raise ValidationError({'branch': 'You cannot access this branch.'})
 
+    def _ensure_entry_ledger(self, entry):
+        if entry.ledger_id != self.ledger:
+            raise ValidationError({'ledger': 'This journal belongs to a different ledger.'})
+
     @staticmethod
     def _ensure_business_date_open(branch_id, journal_date):
         if BranchClosedDay.objects.filter(
@@ -318,7 +339,13 @@ class JournalService:
             raise ValidationError('Total debits must equal total credits and be greater than zero.')
 
 
-def build_trial_balance(*, start_date, end_date, branch_ids):
+def build_trial_balance(
+    *,
+    start_date,
+    end_date,
+    branch_ids,
+    ledger=MICROFINANCE_LEDGER_CODE,
+):
     if start_date > end_date:
         raise ValidationError('The start date must be on or before the end date.')
     scoped_branch_ids = set(branch_ids)
@@ -337,6 +364,7 @@ def build_trial_balance(*, start_date, end_date, branch_ids):
 
     posted_lines = JournalLine.objects.filter(
         entry__branch_id__in=scoped_branch_ids,
+        entry__ledger_id=ledger,
         entry__status=JournalEntry.STATUS_POSTED,
     )
     opening_totals = {
@@ -364,7 +392,10 @@ def build_trial_balance(*, start_date, end_date, branch_ids):
         'closing_credit': ZERO,
     }
     used_account_ids = set(opening_totals) | set(activity_totals)
-    for account in Account.objects.filter(pk__in=used_account_ids).order_by('code'):
+    for account in Account.objects.filter(
+        pk__in=used_account_ids,
+        ledger_id=ledger,
+    ).order_by('code'):
         opening_net = opening_totals.get(account.pk, ZERO)
         debit, credit = activity_totals.get(account.pk, (ZERO, ZERO))
         closing_net = opening_net + debit - credit
@@ -384,8 +415,9 @@ def build_trial_balance(*, start_date, end_date, branch_ids):
 
 
 class ReconciliationService:
-    def __init__(self, request):
+    def __init__(self, request, *, ledger=MICROFINANCE_LEDGER_CODE):
         self.request = request
+        self.ledger = ledger
 
     @transaction.atomic
     def create(self, *, branch_id, account_id, as_of_date, statement_balance, notes=''):
@@ -396,12 +428,14 @@ class ReconciliationService:
             raise ValidationError({'statement_balance': 'Enter a non-negative Decimal balance.'})
         if AccountReconciliation.objects.filter(
             branch_id=branch_id,
+            ledger_id=self.ledger,
             account_id=account_id,
             as_of_date=as_of_date,
         ).exists():
             raise ValidationError('A reconciliation already exists for this account and date.')
         account = Account.objects.select_for_update().filter(
             pk=account_id,
+            ledger_id=self.ledger,
             account_type=Account.ASSET,
             is_active=True,
         ).first()
@@ -410,6 +444,7 @@ class ReconciliationService:
         book_balance = self._book_balance(branch_id, account.pk, as_of_date)
         reconciliation = AccountReconciliation(
             branch_id=branch_id,
+            ledger_id=self.ledger,
             account=account,
             as_of_date=as_of_date,
             statement_balance=statement_balance,
@@ -438,6 +473,8 @@ class ReconciliationService:
         reconciliation = AccountReconciliation.objects.select_for_update().filter(pk=reconciliation_id).first()
         if reconciliation is None:
             raise AccountReconciliation.DoesNotExist
+        if reconciliation.ledger_id != self.ledger:
+            raise ValidationError({'ledger': 'This reconciliation belongs to a different ledger.'})
         self._ensure_branch_access(reconciliation.branch_id)
         if not Branch.unscoped.select_for_update().filter(
             pk=reconciliation.branch_id,
@@ -492,11 +529,11 @@ class ReconciliationService:
         ):
             raise ValidationError({'branch': 'You cannot access this branch.'})
 
-    @staticmethod
-    def _book_balance(branch_id, account_id, as_of_date):
+    def _book_balance(self, branch_id, account_id, as_of_date):
         totals = JournalLine.objects.filter(
             account_id=account_id,
             entry__branch_id=branch_id,
+            entry__ledger_id=self.ledger,
             entry__status=JournalEntry.STATUS_POSTED,
             entry__journal_date__lte=as_of_date,
         ).aggregate(debit=Sum('debit'), credit=Sum('credit'))

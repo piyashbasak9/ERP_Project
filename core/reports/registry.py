@@ -95,6 +95,7 @@ def _financial_lines(filters):
 
     return JournalLine.objects.filter(
         entry__branch_id__in=filters.branch_ids,
+        entry__ledger_id='microfinance',
         entry__status=JournalEntry.STATUS_POSTED,
     ).select_related("entry__branch", "account")
 
@@ -108,6 +109,7 @@ def _cash_book(request, filters):
     from core.accounting.models import SystemAccountMapping
 
     account_ids = SystemAccountMapping.objects.filter(
+        ledger_id='microfinance',
         key__in=("cash_in_hand", "bank_accounts"),
         account__is_active=True,
     ).values_list("account_id", flat=True)
@@ -242,6 +244,7 @@ def _receipts_payments(request, filters):
     from core.accounting.models import SystemAccountMapping
 
     account_ids = SystemAccountMapping.objects.filter(
+        ledger_id='microfinance',
         key__in=("cash_in_hand", "bank_accounts"),
         account__is_active=True,
     ).values_list("account_id", flat=True)

@@ -12,6 +12,22 @@ from core.common.managers import (
     BranchScopedQuerySet,
 )
 
+MICROFINANCE_LEDGER_CODE = 'microfinance'
+BUSINESS_LEDGER_CODE = 'business'
+
+
+class Ledger(models.Model):
+    class Meta:
+        db_table = 'accounting_ledgers'
+        ordering = ['code']
+
+    code = models.CharField(max_length=30, primary_key=True)
+    name = models.CharField(max_length=100, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
 
 class JournalEntryQuerySet(BranchScopedQuerySet):
     def update(self, **kwargs):
@@ -71,8 +87,20 @@ class Account(models.Model):
     class Meta:
         db_table = 'accounting_accounts'
         ordering = ['code']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ledger', 'code'],
+                name='uniq_account_ledger_code',
+            ),
+        ]
 
-    code = models.CharField(max_length=30, unique=True)
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='accounts',
+    )
+    code = models.CharField(max_length=30)
     name = models.CharField(max_length=150)
     parent = models.ForeignKey(
         'self',
@@ -88,6 +116,8 @@ class Account(models.Model):
     is_active = models.BooleanField(default=True, db_index=True)
 
     def clean(self):
+        if self.parent_id and self.parent.ledger_id != self.ledger_id:
+            raise ValidationError({'parent': 'Parent and child accounts must belong to the same ledger.'})
         if self.pk and self.parent_id == self.pk:
             raise ValidationError({'parent': 'An account cannot be its own parent.'})
         if self.parent_id and self.parent.account_type != self.account_type:
@@ -107,8 +137,20 @@ class FiscalYear(models.Model):
     class Meta:
         db_table = 'accounting_fiscal_years'
         ordering = ['-start_date']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ledger', 'name'],
+                name='uniq_fiscal_year_ledger_name',
+            ),
+        ]
 
-    name = models.CharField(max_length=80, unique=True)
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='fiscal_years',
+    )
+    name = models.CharField(max_length=80)
     start_date = models.DateField()
     end_date = models.DateField()
     is_closed = models.BooleanField(default=False, db_index=True)
@@ -118,6 +160,7 @@ class FiscalYear(models.Model):
             raise ValidationError({'end_date': 'The end date must be on or after the start date.'})
         if self.start_date and self.end_date:
             overlaps = FiscalYear.objects.filter(
+                ledger_id=self.ledger_id,
                 start_date__lte=self.end_date,
                 end_date__gte=self.start_date,
             )
@@ -142,6 +185,12 @@ class AccountingPeriod(models.Model):
         ]
 
     fiscal_year = models.ForeignKey(FiscalYear, on_delete=models.PROTECT, related_name='periods')
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='accounting_periods',
+    )
     number = models.PositiveSmallIntegerField()
     name = models.CharField(max_length=40)
     start_date = models.DateField()
@@ -159,6 +208,8 @@ class AccountingPeriod(models.Model):
             or self.end_date > self.fiscal_year.end_date
         ):
             errors['fiscal_year'] = 'The period must be within its fiscal year.'
+        if self.fiscal_year_id and self.ledger_id != self.fiscal_year.ledger_id:
+            errors['ledger'] = 'The period and fiscal year must belong to the same ledger.'
         if self.fiscal_year_id and self.start_date and self.end_date:
             overlaps = AccountingPeriod.objects.filter(
                 fiscal_year_id=self.fiscal_year_id,
@@ -194,6 +245,13 @@ class SystemAccountMapping(models.Model):
         ('withholding_tax_payable', 'Withholding Tax Payable'),
         ('cash_shortage', 'Cash Shortage'),
         ('collection_excess_income', 'Collection Cash Excess'),
+        ('inventory', 'Inventory'),
+        ('accounts_receivable', 'Accounts Receivable'),
+        ('accounts_payable', 'Accounts Payable'),
+        ('sales_revenue', 'Sales Revenue'),
+        ('cost_of_goods_sold', 'Cost of Goods Sold'),
+        ('tax_payable', 'Tax Payable'),
+        ('general_expense', 'General Expense'),
     ]
     EXPECTED_ACCOUNT_TYPES = {
         'cash_in_hand': Account.ASSET,
@@ -212,15 +270,36 @@ class SystemAccountMapping(models.Model):
         'withholding_tax_payable': Account.LIABILITY,
         'cash_shortage': Account.EXPENSE,
         'collection_excess_income': Account.INCOME,
+        'inventory': Account.ASSET,
+        'accounts_receivable': Account.ASSET,
+        'accounts_payable': Account.LIABILITY,
+        'sales_revenue': Account.INCOME,
+        'cost_of_goods_sold': Account.EXPENSE,
+        'tax_payable': Account.LIABILITY,
+        'general_expense': Account.EXPENSE,
     }
 
     class Meta:
         db_table = 'accounting_system_account_mappings'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ledger', 'key'],
+                name='uniq_system_account_ledger_key',
+            ),
+        ]
 
-    key = models.CharField(max_length=60, choices=SYSTEM_ACCOUNT_KEYS, unique=True)
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='system_account_mappings',
+    )
+    key = models.CharField(max_length=60, choices=SYSTEM_ACCOUNT_KEYS)
     account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='system_mappings')
 
     def clean(self):
+        if self.account_id and self.account.ledger_id != self.ledger_id:
+            raise ValidationError({'account': 'The mapped account must belong to the same ledger.'})
         if self.account_id and not self.account.is_active:
             raise ValidationError({'account': 'A system account mapping must point to an active account.'})
         if self.account_id and not self.account.allows_direct_posting:
@@ -246,12 +325,18 @@ class VoucherSequence(BranchScopedModel):
         db_table = 'accounting_voucher_sequences'
         constraints = [
             models.UniqueConstraint(
-                fields=['branch', 'fiscal_year', 'voucher_type'],
+                fields=['branch', 'ledger', 'fiscal_year', 'voucher_type'],
                 name='uniq_voucher_sequence_scope',
             ),
         ]
 
     fiscal_year = models.ForeignKey(FiscalYear, on_delete=models.PROTECT, related_name='voucher_sequences')
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='voucher_sequences',
+    )
     voucher_type = models.CharField(max_length=20, choices=VOUCHER_TYPE_CHOICES)
     next_number = models.PositiveBigIntegerField(default=1)
 
@@ -273,7 +358,7 @@ class JournalEntry(BranchScopedModel):
         ordering = ['-journal_date', '-pk']
         constraints = [
             models.UniqueConstraint(
-                fields=['branch', 'fiscal_year', 'voucher_type', 'voucher_number'],
+                fields=['branch', 'ledger', 'fiscal_year', 'voucher_type', 'voucher_number'],
                 name='uniq_journal_voucher_number',
             ),
             models.UniqueConstraint(
@@ -290,6 +375,12 @@ class JournalEntry(BranchScopedModel):
 
     fiscal_year = models.ForeignKey(FiscalYear, on_delete=models.PROTECT, related_name='journal_entries')
     period = models.ForeignKey(AccountingPeriod, on_delete=models.PROTECT, related_name='journal_entries')
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='journal_entries',
+    )
     voucher_type = models.CharField(max_length=20, choices=VoucherSequence.VOUCHER_TYPE_CHOICES)
     voucher_number = models.CharField(max_length=40)
     journal_date = models.DateField(db_index=True)
@@ -321,6 +412,10 @@ class JournalEntry(BranchScopedModel):
     )
 
     def clean(self):
+        if self.fiscal_year_id and self.fiscal_year.ledger_id != self.ledger_id:
+            raise ValidationError({'fiscal_year': 'The journal and fiscal year must belong to the same ledger.'})
+        if self.period_id and self.period.ledger_id != self.ledger_id:
+            raise ValidationError({'period': 'The journal and period must belong to the same ledger.'})
         if self.fiscal_year_id and self.journal_date and not (
             self.fiscal_year.start_date <= self.journal_date <= self.fiscal_year.end_date
         ):
@@ -386,6 +481,10 @@ class JournalLine(models.Model):
             not self.account.is_active or not self.account.allows_direct_posting
         ):
             raise ValidationError({'account': 'Select an active account that allows direct posting.'})
+        if self.entry_id and self.account_id and (
+            self.entry.ledger_id != self.account.ledger_id
+        ):
+            raise ValidationError({'account': 'The journal line account must belong to the journal ledger.'})
 
     def save(self, *args, **kwargs):
         if self.entry_id and JournalEntry.unscoped.filter(
@@ -429,6 +528,12 @@ class AccountReconciliation(models.Model):
     objects = models.Manager.from_queryset(AccountReconciliationQuerySet)()
 
     branch = models.ForeignKey('branch.Branch', on_delete=models.PROTECT, related_name='account_reconciliations')
+    ledger = models.ForeignKey(
+        Ledger,
+        on_delete=models.PROTECT,
+        default=MICROFINANCE_LEDGER_CODE,
+        related_name='reconciliations',
+    )
     account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='reconciliations')
     as_of_date = models.DateField()
     statement_balance = models.DecimalField(max_digits=18, decimal_places=2)
@@ -452,6 +557,8 @@ class AccountReconciliation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def clean(self):
+        if self.account_id and self.account.ledger_id != self.ledger_id:
+            raise ValidationError({'account': 'The reconciled account must belong to the selected ledger.'})
         if self.account_id and self.account.account_type != Account.ASSET:
             raise ValidationError({'account': 'Only asset accounts can be reconciled against cash or bank balances.'})
         if self.statement_balance is not None and self.statement_balance < 0:
