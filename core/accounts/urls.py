@@ -6,6 +6,7 @@ from . import views
 app_name = 'accounts'
 
 urlpatterns = [
+    path('workspace/switch/', views.switch_workspace, name='Module_Workspace_switch'),
     path('login/', views.CustomLoginView.as_view(), name='Module_Auth_login'),
     path('logout/', views.logout_view, name='Module_Auth_logout'),
     path(

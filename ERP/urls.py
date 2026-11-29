@@ -35,4 +35,5 @@ urlpatterns = [
     path("settings/", include("core.configuration.urls")),
     path("notifications/", include("core.notifications.urls")),
     path("imports/", include("core.bulk_imports.urls")),
+    path("business/", include("core.business.urls")),
 ]

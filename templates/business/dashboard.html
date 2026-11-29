@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Business dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <h1 class="h4 mb-3">Business dashboard</h1>
+    <div class="row g-3">
+        {% for title, phase, status in dashboard_cards %}
+        <div class="col-12 col-md-6 col-xl-4">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h2 class="h6">{{ title }}</h2>
+                    <p class="mb-1">{{ phase }} foundation</p>
+                    <span class="badge text-bg-secondary">{{ status }}</span>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

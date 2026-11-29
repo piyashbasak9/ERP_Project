@@ -55,14 +55,19 @@
 
     function positionBranchSwitcher() {
         const branchForm = document.querySelector(".erp-branch-form");
+        const workspaceForm = document.querySelector(".erp-workspace-form");
         const menuTools = document.querySelector("#erpMenuMobileTools");
         const slot = document.querySelector("[data-branch-switcher-slot]");
-        if (!branchForm || !menuTools || !slot) return;
+        if (!menuTools) return;
 
         if (menuBreakpoint.matches) {
-            menuTools.append(branchForm);
+            if (branchForm) menuTools.append(branchForm);
+            if (workspaceForm) menuTools.prepend(workspaceForm);
         } else {
-            slot.before(branchForm);
+            if (branchForm && slot) slot.before(branchForm);
+            if (workspaceForm) {
+                document.querySelector("[data-workspace-switcher-slot]")?.before(workspaceForm);
+            }
         }
     }
 

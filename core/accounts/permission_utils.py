@@ -28,7 +28,7 @@ def get_all_urls():
                 route_name = sub_pattern.name
                 if (
                     route_name
-                    and route_name.startswith(('Module', 'API'))
+                    and route_name.startswith(('Module', 'API', 'business'))
                     and route_name not in PUBLIC_ROUTE_NAMES
                     and route_name not in AUTHENTICATED_ONLY_ROUTE_NAMES
                 ):

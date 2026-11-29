@@ -36,6 +36,8 @@ REVOKE UPDATE, DELETE ON TABLE accounting_journal_lines FROM erp_runtime;
 REVOKE UPDATE (id, entry_id, account_id, debit, credit, narration)
     ON TABLE accounting_journal_lines FROM erp_runtime;
 
+REVOKE UPDATE, DELETE ON TABLE accounting_ledgers FROM erp_runtime;
+GRANT SELECT ON TABLE accounting_ledgers TO erp_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE loan_products TO erp_runtime;
 GRANT SELECT, INSERT ON TABLE
     loan_applications, loans, loan_installments, loan_payments,

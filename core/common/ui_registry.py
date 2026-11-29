@@ -1,5 +1,7 @@
 from django.urls import URLPattern, URLResolver, get_resolver
 
+from core.common.workspaces import get_route_workspace
+
 UI_PAGE_TYPES = {
     'list_page',
     'detail_statement_page',
@@ -12,6 +14,10 @@ UI_PAGE_TYPES = {
 }
 
 VIEW_UI_TYPES = {
+    'core.business.views.dashboard': 'dashboard',
+    'core.accounts.views.switch_workspace': 'non_page',
+    'core.configuration.views.business_settings': 'popup_form_fragment',
+    'core.configuration.views.save_business_settings': 'non_page',
     'ERP.views.favicon': 'non_page',
     'ERP.views.health': 'non_page',
     'ERP.views.home': 'dashboard',
@@ -213,6 +219,8 @@ def get_ui_route_registry():
                     'path': '/' + path.lstrip('/'),
                     'type': VIEW_UI_TYPES.get(view_key),
                     'view': view_key,
+                    'workspace': get_route_workspace(child.name),
+                    'route_type': 'page' if VIEW_UI_TYPES.get(view_key) else 'unclassified',
                 }
             elif isinstance(child, URLResolver):
                 collect(child, prefix + str(child.pattern))

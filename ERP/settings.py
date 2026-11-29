@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     'core.configuration',
     'core.notifications',
     'core.bulk_imports',
+    'core.business',
 ]
 
 MIDDLEWARE = [
@@ -128,6 +129,7 @@ TEMPLATES = [
                 'core.branch.context_processors.branch_context',
                 'core.configuration.context_processors.organization_context',
                 'core.notifications.context_processors.notification_context',
+                'core.common.context_processors.workspace_context',
             ],
             'libraries': {
                 'user_formatting': 'core.common.templatetags.user_formatting',
@@ -148,6 +150,10 @@ DATABASES = {
         'PORT': os.environ.get('DB_PORT', '5432'),
         'CONN_MAX_AGE': 60,
         'ATOMIC_REQUESTS': True,
+        'DISABLE_SERVER_SIDE_CURSORS': os.environ.get(
+            'DISABLE_SERVER_SIDE_CURSORS',
+            'False',
+        ).lower() in {'1', 'true', 'yes'},
         'OPTIONS': DB_SSL_OPTIONS,
     }
 }
@@ -184,6 +190,22 @@ STORAGES = {
         'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage',
     },
 }
+
+S3_ENDPOINT_URL = os.environ.get('S3_ENDPOINT_URL', '').strip()
+if S3_ENDPOINT_URL:
+    STORAGES['default'] = {
+        'BACKEND': 'storages.backends.s3.S3Storage',
+    }
+    AWS_S3_ENDPOINT_URL = S3_ENDPOINT_URL
+    AWS_STORAGE_BUCKET_NAME = os.environ.get('S3_BUCKET_NAME', '').strip()
+    AWS_ACCESS_KEY_ID = os.environ.get('S3_ACCESS_KEY_ID', '').strip()
+    AWS_SECRET_ACCESS_KEY = os.environ.get('S3_SECRET_ACCESS_KEY', '').strip()
+    AWS_S3_REGION_NAME = os.environ.get('S3_REGION', '').strip() or None
+    AWS_DEFAULT_ACL = None
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = 300
+    AWS_S3_FILE_OVERWRITE = False
+    AWS_S3_SIGNATURE_VERSION = 's3v4'
 
 MEDIA_URL = '/private-media/'
 MEDIA_ROOT = Path(os.environ.get('PRIVATE_MEDIA_ROOT', str(BASE_DIR / 'private_media')))

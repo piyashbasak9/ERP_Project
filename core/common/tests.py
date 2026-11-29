@@ -94,6 +94,12 @@ class UIConventionRegistryTests(SimpleTestCase):
             if route['type'] not in UI_PAGE_TYPES
         }
         self.assertEqual(unclassified, {})
+        unregistered_workspace = {
+            name: route['workspace']
+            for name, route in routes.items()
+            if route['workspace'] is None
+        }
+        self.assertEqual(unregistered_workspace, {})
         self.assertTrue(
             {route['route_name'] for route in get_all_urls()} <= routes.keys()
         )

@@ -4,12 +4,24 @@ from django.db import models
 
 
 class CustomUser(AbstractUser):
+    WORKSPACE_MICROFINANCE = 'microfinance'
+    WORKSPACE_BUSINESS = 'business'
+    WORKSPACE_CHOICES = [
+        (WORKSPACE_MICROFINANCE, 'Microfinance'),
+        (WORKSPACE_BUSINESS, 'Business'),
+    ]
+
     branch = models.ForeignKey(
         'branch.Branch',
         on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name='users',
+    )
+    last_workspace = models.CharField(
+        max_length=20,
+        choices=WORKSPACE_CHOICES,
+        default=WORKSPACE_MICROFINANCE,
     )
 
     class Meta:

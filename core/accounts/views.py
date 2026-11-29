@@ -19,6 +19,35 @@ from .models import Role, UserRole
 User = get_user_model()
 
 
+@require_POST
+def switch_workspace(request):
+    workspace = request.POST.get('workspace', '').strip()
+    if workspace not in {'microfinance', 'business'}:
+        return JsonResponse({'success': False, 'message': 'Unknown workspace.'}, status=400)
+    if workspace == 'business':
+        from core.accounts.models import Permission
+
+        has_business_permission = (
+            request.user.is_superuser
+            or Permission.objects.filter(
+                role_permissions__role__user_roles__user=request.user,
+                route_name__startswith='business',
+                is_allowed=True,
+                is_active=True,
+            ).exists()
+        )
+        if not has_business_permission:
+            return JsonResponse({'success': False, 'message': 'Access Denied.'}, status=403)
+    request.session['active_workspace'] = workspace
+    request.user.last_workspace = workspace
+    request.user.save(update_fields=['last_workspace'])
+    return redirect(
+        'Module_Home_home'
+        if workspace == 'microfinance'
+        else 'business:business_dashboard'
+    )
+
+
 def create_role(request):
     if request.method == 'POST':
         form = RoleForm(request.POST)

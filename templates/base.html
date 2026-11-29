@@ -41,6 +41,28 @@
     <nav class="erp-menu-bar" id="erp-menu-bar" aria-label="Main navigation" data-turbo-permanent>
         <div class="collapse navbar-collapse" id="erpMenu">
             <ul class="erp-menu-list">
+                {% if active_workspace == 'business' %}
+                <li><a class="erp-menu-link{% if '/business/' in request.path %} active{% endif %}" href="{% url 'business:business_dashboard' %}">Dashboard</a></li>
+                {% can 'Module_Settings_business' as can_business_settings %}
+                {% can 'Module_Auth_list_roles' as can_list_roles %}
+                {% can 'Module_Auth_list_users' as can_list_users %}
+                {% can 'Module_Settings_index' as can_settings %}
+                {% can 'Module_Audit_logs' as can_audit %}
+                {% can 'Module_Import_list' as can_imports %}
+                {% if can_business_settings or can_list_roles or can_list_users or can_settings or can_audit or can_imports %}
+                <li class="dropdown">
+                    <button class="erp-menu-link dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">System</button>
+                    <ul class="dropdown-menu">
+                        {% if can_list_roles %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_roles' %}">Roles</a></li>{% endif %}
+                        {% if can_list_users %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_users' %}">Users</a></li>{% endif %}
+                        {% if can_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_index' %}">Settings</a></li>{% endif %}
+                        {% if can_business_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_business' %}?popup=1">Business settings</a></li>{% endif %}
+                        {% if can_audit %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_logs' %}">Audit</a></li>{% endif %}
+                        {% if can_imports %}<li><a class="dropdown-item" href="{% url 'bulk_imports:Module_Import_list' %}">Imports</a></li>{% endif %}
+                    </ul>
+                </li>
+                {% endif %}
+                {% else %}
                 <li><a class="erp-menu-link{% if request.path == '/' %} active{% endif %}" href="{% url 'Module_Home_home' %}">Dashboard</a></li>
                 {% can 'Module_Branch_index_branch' as can_view_branches %}
                 {% can 'Module_Branch_tree' as can_view_branch_tree %}
@@ -168,6 +190,7 @@
                 {% if can_imports %}<li><a class="erp-menu-link{% if '/imports/' in request.path %} active{% endif %}" href="{% url 'bulk_imports:Module_Import_list' %}">Imports</a></li>{% endif %}
                 {% can 'Module_Notifications_list' as can_notifications %}
                 {% if can_notifications %}<li><a class="erp-menu-link{% if '/notifications/' in request.path %} active{% endif %}" href="{% url 'notifications:Module_Notifications_list' %}">Notifications</a></li>{% endif %}
+                {% endif %}
             </ul>
             <div class="erp-menu-mobile-tools" id="erpMenuMobileTools"></div>
         </div>
@@ -207,6 +230,22 @@
             {% endif %}
             </div>
             <span data-branch-switcher-slot></span>
+            {% if available_workspaces %}
+            <span data-workspace-switcher-slot></span>
+            <form method="post" action="{% url 'accounts:Module_Workspace_switch' %}" class="erp-workspace-form">
+                {% csrf_token %}
+                <label class="visually-hidden" for="active-workspace">Workspace</label>
+                <select id="active-workspace" name="workspace" aria-label="Workspace">
+                    {% if 'microfinance' in available_workspaces %}
+                    <option value="microfinance"{% if active_workspace == 'microfinance' %} selected{% endif %}>Microfinance</option>
+                    {% endif %}
+                    {% if 'business' in available_workspaces %}
+                    <option value="business"{% if active_workspace == 'business' %} selected{% endif %}>Business</option>
+                    {% endif %}
+                </select>
+                <button type="submit">Switch</button>
+            </form>
+            {% endif %}
             {% if accessible_branches %}
             <form method="post" action="{% url 'branch:Module_Branch_switch' %}" class="erp-branch-form">
                 {% csrf_token %}

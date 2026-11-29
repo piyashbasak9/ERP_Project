@@ -4694,3 +4694,44 @@ body > #erp-header.erp-header {
         transition: none;
     }
 }
+/* Workspace switcher pill */
+.erp-workspace-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 6px;
+}
+.erp-workspace-form select {
+    min-height: 32px;
+    max-width: 150px;
+    border: 1px solid #DDE3EE;
+    border-radius: 999px;
+    background: #fff;
+    color: #0B2A5B;
+    font-size: 12px;
+    padding: 3px 8px;
+}
+.erp-workspace-form button {
+    min-height: 32px;
+    border: 1px solid #DDE3EE;
+    border-radius: 999px;
+    background: #fff;
+    color: #0B2A5B;
+    font-size: 12px;
+    padding: 3px 8px;
+}
+@media (max-width: 1023.98px) {
+    .erp-menu-mobile-tools .erp-workspace-form {
+        width: 100%;
+        order: -1;
+        margin: 0 0 8px;
+    }
+    .erp-menu-mobile-tools .erp-workspace-form select {
+        flex: 1;
+        max-width: none;
+        min-height: 40px;
+    }
+    .erp-menu-mobile-tools .erp-workspace-form button {
+        min-height: 40px;
+    }
+}
