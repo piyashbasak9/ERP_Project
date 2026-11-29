@@ -338,6 +338,23 @@ class MemberKYCForm(forms.ModelForm):
         self.file_name = ''.join(char for char in original if char.isalnum() or char in ' ._-')[:200]
         if not self.file_name:
             self.file_name = 'document'
+        if self.mime_type in {'image/jpeg', 'image/png'}:
+            try:
+                uploaded.seek(0)
+                image = Image.open(uploaded)
+                image.verify()
+                uploaded.seek(0)
+                image = Image.open(uploaded).convert('RGB')
+                output = BytesIO()
+                image.save(output, format='JPEG', quality=90, optimize=True)
+            except (
+                UnidentifiedImageError,
+                OSError,
+                Image.DecompressionBombError,
+            ) as exc:
+                raise forms.ValidationError('The uploaded image is invalid.') from exc
+            uploaded = ContentFile(output.getvalue(), name='kyc-image.jpg')
+            self.mime_type = 'image/jpeg'
         return uploaded
 
     def save(self, commit=True):

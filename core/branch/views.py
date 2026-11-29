@@ -745,11 +745,13 @@ def private_member_file(request, kind, file_id):
     if not stored_file:
         return JsonResponse({'success': False, 'message': 'File not found.'}, status=404)
 
-    log_action('Download', entity_name, entity_id, branch_id=branch_id)
     return private_media_response(
         stored_file,
         content_type=content_type,
         filename=filename,
+        audit_entity=entity_name,
+        audit_id=entity_id,
+        branch_id=branch_id,
         disposition=disposition,
     )
 
