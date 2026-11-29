@@ -22,7 +22,7 @@ def seed_business_template(apps, schema_editor):
     business = Ledger.objects.get(code='business')
     Account = apps.get_model('accounting', 'Account')
     SystemAccountMapping = apps.get_model('accounting', 'SystemAccountMapping')
-    template = [
+    template = (
         ('BUS-CASH', 'Cash', 'asset', 'debit', 'cash_in_hand'),
         ('BUS-BANK', 'Bank Accounts', 'asset', 'debit', 'bank_accounts'),
         ('BUS-INVENTORY', 'Inventory', 'asset', 'debit', 'inventory'),
@@ -33,7 +33,7 @@ def seed_business_template(apps, schema_editor):
         ('BUS-COGS', 'Cost of Goods Sold', 'expense', 'debit', 'cost_of_goods_sold'),
         ('BUS-EXPENSE', 'Operating Expenses', 'expense', 'debit', 'general_expense'),
         ('BUS-EQUITY', 'Opening Balance Equity', 'equity', 'credit', 'opening_balance_equity'),
-    ]
+    )
     for code, name, account_type, normal_balance, mapping_key in template:
         account, _ = Account.objects.get_or_create(
             ledger=business,
@@ -54,15 +54,104 @@ def seed_business_template(apps, schema_editor):
         )
 
 
-def reverse_seed(apps, schema_editor):
+def reverse_business_template(apps, schema_editor):
     Ledger = apps.get_model('accounting', 'Ledger')
     business = Ledger.objects.filter(code='business').first()
-    if business:
-        Mapping = apps.get_model('accounting', 'SystemAccountMapping')
-        Mapping.objects.filter(ledger=business).delete()
-        Account = apps.get_model('accounting', 'Account')
-        Account.objects.filter(ledger=business).delete()
-        business.delete()
+    if business is None:
+        return
+
+    JournalEntry = apps.get_model('accounting', 'JournalEntry')
+    FiscalYear = apps.get_model('accounting', 'FiscalYear')
+    AccountingPeriod = apps.get_model('accounting', 'AccountingPeriod')
+    AccountReconciliation = apps.get_model('accounting', 'AccountReconciliation')
+    VoucherSequence = apps.get_model('accounting', 'VoucherSequence')
+    Account = apps.get_model('accounting', 'Account')
+    SystemAccountMapping = apps.get_model('accounting', 'SystemAccountMapping')
+
+    template = (
+        ('BUS-CASH', 'Cash', 'asset', 'debit', 'cash_in_hand'),
+        ('BUS-BANK', 'Bank Accounts', 'asset', 'debit', 'bank_accounts'),
+        ('BUS-INVENTORY', 'Inventory', 'asset', 'debit', 'inventory'),
+        ('BUS-AR', 'Accounts Receivable', 'asset', 'debit', 'accounts_receivable'),
+        ('BUS-AP', 'Accounts Payable', 'liability', 'credit', 'accounts_payable'),
+        ('BUS-TAX', 'Tax Payable', 'liability', 'credit', 'tax_payable'),
+        ('BUS-SALES', 'Sales Revenue', 'income', 'credit', 'sales_revenue'),
+        ('BUS-COGS', 'Cost of Goods Sold', 'expense', 'debit', 'cost_of_goods_sold'),
+        ('BUS-EXPENSE', 'Operating Expenses', 'expense', 'debit', 'general_expense'),
+        ('BUS-EQUITY', 'Opening Balance Equity', 'equity', 'credit', 'opening_balance_equity'),
+    )
+    template_changed = False
+    for code, name, account_type, normal_balance, mapping_key in template:
+        account = Account.objects.filter(ledger=business, code=code).first()
+        mapping = SystemAccountMapping.objects.filter(
+            ledger=business,
+            key=mapping_key,
+        ).first()
+        if account and (
+            account.name != name
+            or account.account_type != account_type
+            or account.normal_balance != normal_balance
+            or not account.allows_direct_posting
+            or not account.is_system
+            or not account.is_active
+            or mapping and mapping.account_id != account.pk
+        ):
+            template_changed = True
+
+    if template_changed or any((
+        JournalEntry.objects.filter(ledger=business).exists(),
+        FiscalYear.objects.filter(ledger=business).exists(),
+        AccountingPeriod.objects.filter(ledger=business).exists(),
+        AccountReconciliation.objects.filter(ledger=business).exists(),
+        VoucherSequence.objects.filter(ledger=business).exists(),
+        Account.objects.filter(ledger=business).exclude(
+            code__in={
+                'BUS-CASH',
+                'BUS-BANK',
+                'BUS-INVENTORY',
+                'BUS-AR',
+                'BUS-AP',
+                'BUS-TAX',
+                'BUS-SALES',
+                'BUS-COGS',
+                'BUS-EXPENSE',
+                'BUS-EQUITY',
+            }
+        ).exists(),
+        SystemAccountMapping.objects.filter(ledger=business).exclude(
+            key__in={
+                'cash_in_hand',
+                'bank_accounts',
+                'inventory',
+                'accounts_receivable',
+                'accounts_payable',
+                'tax_payable',
+                'sales_revenue',
+                'cost_of_goods_sold',
+                'general_expense',
+                'opening_balance_equity',
+            }
+        ).exists(),
+    )):
+        raise RuntimeError(
+            'Cannot reverse the ledger migration while Business ledger data exists.'
+        )
+
+    schema_editor.execute(
+        'DELETE FROM accounting_system_account_mappings WHERE ledger_id = %s',
+        ['business'],
+    )
+    schema_editor.execute(
+        'DELETE FROM accounting_accounts WHERE ledger_id = %s',
+        ['business'],
+    )
+
+
+def reverse_ledgers(apps, schema_editor):
+    schema_editor.execute(
+        'DELETE FROM accounting_ledgers WHERE code IN (%s, %s)',
+        ['microfinance', 'business'],
+    )
 
 
 class Migration(migrations.Migration):
@@ -87,7 +176,7 @@ class Migration(migrations.Migration):
                 'ordering': ['code'],
             },
         ),
-        migrations.RunPython(seed_ledgers, reverse_seed),
+        migrations.RunPython(seed_ledgers, reverse_ledgers),
         migrations.RemoveConstraint(
             model_name='journalentry',
             name='uniq_journal_voucher_number',
@@ -166,5 +255,5 @@ class Migration(migrations.Migration):
             model_name='vouchersequence',
             constraint=models.UniqueConstraint(fields=('branch', 'ledger', 'fiscal_year', 'voucher_type'), name='uniq_voucher_sequence_scope'),
         ),
-        migrations.RunPython(seed_business_template, reverse_seed),
+        migrations.RunPython(seed_business_template, reverse_business_template),
     ]

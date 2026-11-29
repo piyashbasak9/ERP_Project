@@ -6,7 +6,12 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from core.accounting.models import JournalEntry, JournalLine, SystemAccountMapping
+from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
+    JournalEntry,
+    JournalLine,
+    SystemAccountMapping,
+)
 from core.audit.services import log_action
 from core.collections.models import CollectionSheet
 
@@ -62,6 +67,7 @@ class BranchDayService:
             ]
         ).count()
         pending_journals = JournalEntry.objects.filter(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
             branch=branch,
             journal_date=selected_date,
             status=JournalEntry.STATUS_PENDING,
@@ -82,6 +88,7 @@ class BranchDayService:
                 'Configure an active "cash_in_hand" system-account mapping before day-end.'
             )
         totals = JournalLine.objects.filter(
+            entry__ledger_id=MICROFINANCE_LEDGER_CODE,
             entry__branch=branch,
             entry__status=JournalEntry.STATUS_POSTED,
             entry__journal_date__lte=selected_date,

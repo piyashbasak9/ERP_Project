@@ -10,7 +10,6 @@ from core.audit.services import log_action
 from core.branch.models import Branch, BranchClosedDay
 
 from .models import (
-    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     AccountReconciliation,
@@ -24,7 +23,7 @@ ZERO = Decimal('0.00')
 
 
 class JournalService:
-    def __init__(self, request, *, ledger=MICROFINANCE_LEDGER_CODE):
+    def __init__(self, request, *, ledger):
         self.request = request
         self.ledger = ledger
 
@@ -344,7 +343,7 @@ def build_trial_balance(
     start_date,
     end_date,
     branch_ids,
-    ledger=MICROFINANCE_LEDGER_CODE,
+    ledger,
 ):
     if start_date > end_date:
         raise ValidationError('The start date must be on or before the end date.')
@@ -415,7 +414,7 @@ def build_trial_balance(
 
 
 class ReconciliationService:
-    def __init__(self, request, *, ledger=MICROFINANCE_LEDGER_CODE):
+    def __init__(self, request, *, ledger):
         self.request = request
         self.ledger = ledger
 

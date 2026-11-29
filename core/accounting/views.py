@@ -436,7 +436,11 @@ def system_account_form(request, pk=None):
 @transaction.atomic
 @require_POST
 def close_period(request, pk):
-    period = get_object_or_404(AccountingPeriod.objects.select_for_update(), pk=pk)
+    period = get_object_or_404(
+        AccountingPeriod.objects.select_for_update(),
+        pk=pk,
+        ledger_id=MICROFINANCE_LEDGER_CODE,
+    )
     if period.is_closed:
         messages.info(request, 'This accounting period is already closed.')
         return redirect('accounting:Module_Accounting_fiscal_years')
@@ -618,7 +622,9 @@ def journal_entry_create(request):
         lines = [line.cleaned_data for line in line_formset.forms if line.has_changed()]
         try:
             with transaction.atomic():
-                service = JournalService(request)
+                service = JournalService(
+                    request, ledger=MICROFINANCE_LEDGER_CODE
+                )
                 entry = service.create_entry(
                     branch_id=form.cleaned_data['branch'].pk,
                     journal_date=form.cleaned_data['journal_date'],
@@ -676,7 +682,9 @@ def journal_entry_detail(request, pk):
 @require_POST
 def journal_entry_post(request, pk):
     try:
-        entry = JournalService(request).post(entry_id=pk)
+        entry = JournalService(
+            request, ledger=MICROFINANCE_LEDGER_CODE
+        ).post(entry_id=pk)
     except JournalEntry.DoesNotExist:
         raise Http404
     except ValidationError as error:
@@ -696,7 +704,9 @@ def journal_entry_reverse(request, pk):
     form = ReversalForm(request.POST or None, initial={'reversal_date': timezone.localdate()})
     if request.method == 'POST' and form.is_valid():
         try:
-            reversal = JournalService(request).reverse(
+            reversal = JournalService(
+                request, ledger=MICROFINANCE_LEDGER_CODE
+            ).reverse(
                 entry_id=entry.pk,
                 reversal_date=form.cleaned_data['reversal_date'],
                 reason=form.cleaned_data['reason'],
@@ -891,7 +901,9 @@ def reconciliation_create(request):
     form = ReconciliationForm(request.POST or None, request=request)
     if request.method == 'POST' and form.is_valid():
         try:
-            ReconciliationService(request).create(
+            ReconciliationService(
+                request, ledger=MICROFINANCE_LEDGER_CODE
+            ).create(
                 branch_id=form.cleaned_data['branch'].pk,
                 account_id=form.cleaned_data['account'].pk,
                 as_of_date=form.cleaned_data['as_of_date'],
@@ -916,7 +928,9 @@ def reconciliation_create(request):
 @require_POST
 def reconciliation_confirm(request, pk):
     try:
-        reconciliation = ReconciliationService(request).confirm(reconciliation_id=pk)
+        reconciliation = ReconciliationService(
+            request, ledger=MICROFINANCE_LEDGER_CODE
+        ).confirm(reconciliation_id=pk)
     except AccountReconciliation.DoesNotExist:
         raise Http404
     except ValidationError as error:

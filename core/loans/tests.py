@@ -1598,7 +1598,7 @@ class LoanRouteTests(TestCase):
         self.user.is_superuser = True
         self.user.save(update_fields=["is_superuser"])
         role = Role.objects.create(name="loan-list-tier-reviewer")
-        tier = LoanApprovalTier.objects.create(
+        LoanApprovalTier.objects.create(
             branch_type="branch",
             branch=self.branch,
             role=role,

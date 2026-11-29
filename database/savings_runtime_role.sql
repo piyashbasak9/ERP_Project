@@ -36,6 +36,52 @@ REVOKE UPDATE, DELETE ON TABLE accounting_journal_lines FROM erp_runtime;
 REVOKE UPDATE (id, entry_id, account_id, debit, credit, narration)
     ON TABLE accounting_journal_lines FROM erp_runtime;
 
+CREATE OR REPLACE FUNCTION prevent_posted_journal_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    target_entry_id bigint;
+    target_status text;
+BEGIN
+    IF TG_TABLE_NAME = 'accounting_journal_entries' THEN
+        IF OLD.status = 'posted' THEN
+            RAISE EXCEPTION 'Posted journal entries are immutable';
+        END IF;
+    ELSE
+        target_entry_id := CASE
+            WHEN TG_OP = 'DELETE' THEN OLD.entry_id
+            ELSE NEW.entry_id
+        END;
+        SELECT status INTO target_status
+        FROM accounting_journal_entries
+        WHERE id = target_entry_id
+        FOR KEY SHARE;
+        IF target_status = 'posted' THEN
+            RAISE EXCEPTION 'Lines of posted journal entries are immutable';
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS accounting_journal_entry_immutable
+    ON accounting_journal_entries;
+CREATE TRIGGER accounting_journal_entry_immutable
+BEFORE UPDATE OR DELETE ON accounting_journal_entries
+FOR EACH ROW EXECUTE FUNCTION prevent_posted_journal_mutation();
+
+DROP TRIGGER IF EXISTS accounting_journal_line_immutable
+    ON accounting_journal_lines;
+CREATE TRIGGER accounting_journal_line_immutable
+BEFORE INSERT OR UPDATE OR DELETE ON accounting_journal_lines
+FOR EACH ROW EXECUTE FUNCTION prevent_posted_journal_mutation();
+
 REVOKE UPDATE, DELETE ON TABLE accounting_ledgers FROM erp_runtime;
 GRANT SELECT ON TABLE accounting_ledgers TO erp_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE loan_products TO erp_runtime;

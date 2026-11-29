@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 from PIL import Image as PillowImage
 
 from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     FiscalYear,
@@ -516,7 +517,7 @@ def test_financial_reports_balance_and_match_posted_ledger(client):
     request = RequestFactory().post("/reports/")
     request.user = user
     request.active_branch_id = None
-    service = JournalService(request)
+    service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
 
     def post_journal(narration, lines):
         entry = service.create_entry(

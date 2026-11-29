@@ -9,6 +9,7 @@ from django.db.models import OuterRef, Subquery, Sum
 from django.utils import timezone
 
 from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
     JournalEntry,
     SystemAccountMapping,
     VoucherSequence,
@@ -508,7 +509,9 @@ class SavingsService:
         if balance_after < account.product_term('minimum_balance'):
             raise ValidationError('The reversal would breach the account minimum balance.')
 
-        journal_reversal = JournalService(self.request).reverse(
+        journal_reversal = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        ).reverse(
             entry_id=original.journal_entry_id,
             reversal_date=reversal_date,
             reason=reason,
@@ -679,6 +682,7 @@ class SavingsService:
         ).aggregate(total=Sum('as_of_balance'))['total'] or ZERO
         ledger_totals = JournalEntry.unscoped.filter(
             branch_id__in=accessible_branch_ids,
+            ledger_id=MICROFINANCE_LEDGER_CODE,
             status=JournalEntry.STATUS_POSTED,
             journal_date__lte=as_of_date,
             lines__account_id=mapping.account_id,
@@ -925,7 +929,9 @@ class SavingsService:
         idempotency_key,
         narration,
     ):
-        journal_service = JournalService(self.request)
+        journal_service = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         entry = journal_service.create_entry(
             branch_id=account.branch_id,
             journal_date=transaction_date,

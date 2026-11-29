@@ -12,7 +12,11 @@ from django.utils import timezone
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from core.accounting.models import Account, SystemAccountMapping
+from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
+    Account,
+    SystemAccountMapping,
+)
 from core.accounting.services import JournalService
 from core.audit.services import log_action
 from core.branch.models import Member
@@ -605,7 +609,7 @@ def _execute_import_rows(*, batch, user, request):
             )
     elif batch.import_type == ImportBatch.TYPE_GL_OPENING:
         first_date = _as_date(rows[0][1]["journal_date"], "journal_date")
-        service = JournalService(request)
+        service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
         entry = service.create_entry(
             branch_id=batch.branch_id,
             journal_date=first_date,
@@ -689,7 +693,7 @@ def _execute_loan_opening_rows(*, batch, rows, user, request):
     if any(plan["opening_date"] != journal_date for plan in plans):
         raise ValidationError("All loan rows must use the same opening_date.")
 
-    journal_service = JournalService(request)
+    journal_service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
     entry = journal_service.create_entry(
         branch_id=batch.branch_id,
         journal_date=journal_date,

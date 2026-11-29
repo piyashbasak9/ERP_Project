@@ -9,6 +9,7 @@ from django.db.models import F, Q, Sum
 from django.utils import timezone
 
 from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
     SystemAccountMapping,
     VoucherSequence,
 )
@@ -902,14 +903,18 @@ class LoanService:
                 reversal_date=reversal_date,
                 reason=reason,
             )
-        journal_reversal = JournalService(self.request).reverse(
+        journal_reversal = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        ).reverse(
             entry_id=payment.journal_entry_id,
             reversal_date=reversal_date,
             reason=reason,
         )
         refund_reversal = None
         if payment.refund_journal_entry_id:
-            refund_reversal = JournalService(self.request).reverse(
+            refund_reversal = JournalService(
+                self.request, ledger=MICROFINANCE_LEDGER_CODE
+            ).reverse(
                 entry_id=payment.refund_journal_entry_id,
                 reversal_date=reversal_date,
                 reason=reason,
@@ -1545,7 +1550,9 @@ class LoanService:
         return applied
 
     def _journal(self, *, branch_id, journal_date, narration, idempotency_key, source_type, source_id, lines):
-        journal_service = JournalService(self.request)
+        journal_service = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         journal_key = uuid.uuid5(
             uuid.NAMESPACE_URL,
             f"erp-loans:{source_type}:{source_id}:{self.request.user.pk}:{idempotency_key}",

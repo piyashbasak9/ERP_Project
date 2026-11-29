@@ -23,7 +23,11 @@ from django.test import (
 from django.urls import reverse
 from django.utils.html import conditional_escape
 
-from core.accounting.models import Account, SystemAccountMapping
+from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
+    Account,
+    SystemAccountMapping,
+)
 from core.accounts.models import Permission, Role, RolePermission, UserRole
 from core.accounts.permission_utils import sync_permissions
 from core.common.context import current_branch_id_var, current_user_var
@@ -170,7 +174,9 @@ class BranchDayEndTests(TestCase):
             closed_by=self.user,
         )
         with self.assertRaisesRegex(ValidationError, "[Bb]usiness date.*is closed"):
-            JournalService(self.request).create_entry(
+            JournalService(
+                self.request, ledger=MICROFINANCE_LEDGER_CODE
+            ).create_entry(
                 branch_id=self.branch.pk,
                 journal_date=self.branch.business_date,
                 narration="Closed-day posting",
@@ -926,7 +932,9 @@ class ConcurrentDayEndPostingTests(TransactionTestCase):
         request = RequestFactory().post("/accounting/journal-entries/")
         request.user = user
         request.active_branch_id = None
-        journal_service = JournalService(request)
+        journal_service = JournalService(
+            request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         entry = journal_service.create_entry(
             branch_id=branch.pk,
             journal_date=branch.business_date,
@@ -975,7 +983,9 @@ class ConcurrentDayEndPostingTests(TransactionTestCase):
                 backend_pids["post"] = connection.connection.get_backend_pid()
                 posting_started.set()
                 try:
-                    JournalService(request).post(entry_id=entry.pk)
+                    JournalService(
+                        request, ledger=MICROFINANCE_LEDGER_CODE
+                    ).post(entry_id=entry.pk)
                 except ValidationError as error:
                     return "rejected", str(error)
                 return "posted", ""

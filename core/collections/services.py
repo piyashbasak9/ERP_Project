@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from core.accounting.models import SystemAccountMapping
+from core.accounting.models import MICROFINANCE_LEDGER_CODE, SystemAccountMapping
 from core.accounting.services import JournalService
 from core.audit.services import log_action
 from core.branch.models import Branch, Center, Group, Member, Staff
@@ -441,7 +441,9 @@ class CollectionService:
 
         variance_reversal = None
         if sheet.variance_journal_id:
-            variance_reversal = JournalService(self.request).reverse(
+            variance_reversal = JournalService(
+                self.request, ledger=MICROFINANCE_LEDGER_CODE
+            ).reverse(
                 entry_id=sheet.variance_journal_id,
                 reversal_date=reversal.reversal_date,
                 reason=reversal.reason,
@@ -599,7 +601,9 @@ class CollectionService:
             else ("cash_in_hand", "collection_excess_income")
         )
         mappings = [self._mapping(key) for key in keys]
-        journal_service = JournalService(self.request)
+        journal_service = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         journal_key = uuid.uuid5(sheet.idempotency_key, f"collection-variance-{sheet.pk}")
         entry = journal_service.create_entry(
             branch_id=sheet.branch_id,

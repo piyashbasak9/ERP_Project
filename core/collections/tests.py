@@ -11,14 +11,19 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, close_old_connections, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.db.models import Sum
 from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils.html import conditional_escape
 
 from core.accounting.models import (
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     FiscalYear,
+    JournalEntry,
+    JournalLine,
     SystemAccountMapping,
 )
 from core.accounting.services import JournalService
@@ -26,9 +31,9 @@ from core.accounts.models import Role, RolePermission, UserRole
 from core.accounts.permission_utils import get_all_urls, sync_permissions
 from core.branch.models import Branch, BranchClosedDay, Center, Member, Staff
 from core.common.context import current_branch_id_var, current_user_var
-from core.loans.models import LoanApplication, LoanInstallment, LoanPayment
+from core.loans.models import Loan, LoanApplication, LoanInstallment, LoanPayment
 from core.loans.services import LoanService
-from core.savings.models import SavingsProduct, SavingsTransaction
+from core.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 from core.savings.services import SavingsService
 
 from .models import (
@@ -740,7 +745,9 @@ class CollectionWorkflowTests(CollectionFixture, TransactionTestCase):
                 idempotency_key=uuid.uuid4(),
             )
         with self.assertRaisesRegex(ValidationError, closed_message):
-            JournalService(self.request).create_entry(
+            JournalService(
+                self.request, ledger=MICROFINANCE_LEDGER_CODE
+            ).create_entry(
                 branch_id=self.branch.pk,
                 journal_date=self.installment.due_date,
                 narration="Closed-date test",
@@ -835,6 +842,271 @@ class CollectionWorkflowTests(CollectionFixture, TransactionTestCase):
                         cursor.execute(statement, params)
             finally:
                 cursor.execute("RESET ROLE")
+
+
+class EmptyLedgerMigrationTests(TransactionTestCase):
+    def test_ledger_migration_up_and_down_on_empty_accounting_tables(self):
+        target = [('accounting', '0008_loan_opening_equity_import_type')]
+        try:
+            MigrationExecutor(connection).migrate(target)
+            MigrationExecutor(connection).migrate(
+                [('accounting', '0009_ledger_and_more')]
+            )
+            from core.accounting.models import Ledger
+
+            self.assertEqual(
+                set(Ledger.objects.values_list('code', flat=True)),
+                {'microfinance', 'business'},
+            )
+            self.assertTrue(
+                Account.objects.filter(
+                    ledger_id='business', code='BUS-INVENTORY'
+                ).exists()
+            )
+            MigrationExecutor(connection).migrate(target)
+        finally:
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+class LedgerMigrationDataSafetyTests(CollectionFixture, TransactionTestCase):
+    @staticmethod
+    def _migration_snapshot(branch, request, *, as_of):
+        from core.accounting.services import build_trial_balance
+        from core.reports.registry import _balance_sheet, _income_statement
+        from core.reports.views import ReportFilters
+
+        filters = ReportFilters(
+            branch_ids=frozenset({branch.pk}),
+            branch_id=branch.pk,
+            center_id=None,
+            officer_id=None,
+            start_date=date(2026, 1, 1),
+            end_date=as_of,
+            status='',
+        )
+        trial_balance = build_trial_balance(
+            start_date=date(2026, 1, 1),
+            end_date=as_of,
+            branch_ids={branch.pk},
+            ledger=MICROFINANCE_LEDGER_CODE,
+        )
+        entries = tuple(
+            JournalEntry.unscoped.order_by('pk')
+            .annotate(
+                debit_total=Sum('lines__debit'),
+                credit_total=Sum('lines__credit'),
+            )
+            .values_list(
+                'pk',
+                'ledger_id',
+                'status',
+                'journal_date',
+                'debit_total',
+                'credit_total',
+            )
+        )
+        general_ledger = tuple(
+            JournalLine.objects.filter(
+                entry__branch=branch,
+                entry__ledger_id=MICROFINANCE_LEDGER_CODE,
+                entry__status=JournalEntry.STATUS_POSTED,
+            )
+            .order_by('entry_id', 'pk')
+            .values_list(
+                'entry__voucher_number',
+                'account__code',
+                'debit',
+                'credit',
+            )
+        )
+        income_statement = tuple(
+            _income_statement(request, filters).values_list(
+                'account__code',
+                'account__account_type',
+                'debit',
+                'credit',
+                'amount',
+            )
+        )
+        balance_sheet = tuple(
+            (
+                row['code'],
+                row['account_type'],
+                row['amount'],
+            )
+            for row in _balance_sheet(request, filters)
+        )
+        savings_reconciliation = SavingsService(request).reconcile_savings(
+            as_of_date=as_of,
+            branch_id=branch.pk,
+        )
+        savings_result = (
+            savings_reconciliation['subledger_balance'],
+            savings_reconciliation['ledger_balance'],
+            savings_reconciliation['variance'],
+            savings_reconciliation['is_reconciled'],
+        )
+        loan_subledger = Loan.unscoped.filter(branch=branch).aggregate(
+            total=Sum('outstanding_principal')
+        )['total'] or ZERO
+        loan_mapping = SystemAccountMapping.objects.get(
+            ledger_id=MICROFINANCE_LEDGER_CODE,
+            key='loans_to_members',
+        )
+        loan_ledger_totals = JournalLine.objects.filter(
+            account=loan_mapping.account,
+            entry__branch=branch,
+            entry__ledger_id=MICROFINANCE_LEDGER_CODE,
+            entry__status=JournalEntry.STATUS_POSTED,
+            entry__journal_date__lte=as_of,
+        ).aggregate(debits=Sum('debit'), credits=Sum('credit'))
+        loan_ledger = (loan_ledger_totals['debits'] or ZERO) - (
+            loan_ledger_totals['credits'] or ZERO
+        )
+        return {
+            'trial_balance': tuple(
+                (
+                    row['account'].code,
+                    row['opening_debit'],
+                    row['opening_credit'],
+                    row['debit'],
+                    row['credit'],
+                    row['closing_debit'],
+                    row['closing_credit'],
+                )
+                for row in trial_balance['accounts']
+            ),
+            'trial_totals': tuple(trial_balance['totals'].items()),
+            'balance_sheet': balance_sheet,
+            'income_statement': income_statement,
+            'general_ledger': general_ledger,
+            'savings_reconciliation': savings_result,
+            'loan_reconciliation': (loan_subledger, loan_ledger),
+            'journal_entries': entries,
+            'journal_entry_count': len(entries),
+            'journal_debit_total': sum(
+                (entry[4] or ZERO for entry in entries), ZERO
+            ),
+            'journal_credit_total': sum(
+                (entry[5] or ZERO for entry in entries), ZERO
+            ),
+            'savings_account_balance': SavingsAccount.unscoped.filter(
+                branch=branch
+            ).aggregate(total=Sum('balance'))['total'] or ZERO,
+            'loan_outstanding_total': loan_subledger,
+        }
+
+    def _create_business_posting(self):
+        from core.accounting.models import BUSINESS_LEDGER_CODE, Ledger
+
+        business = Ledger.objects.get(code=BUSINESS_LEDGER_CODE)
+        year = FiscalYear.objects.create(
+            ledger=business,
+            name='Migration guard business FY',
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+        )
+        AccountingPeriod.objects.create(
+            ledger=business,
+            fiscal_year=year,
+            number=1,
+            name='Migration guard period',
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+        )
+
+    def test_business_data_blocks_destructive_reverse(self):
+        self._create_business_posting()
+        with self.assertRaisesRegex(
+            RuntimeError, 'Business ledger data exists'
+        ):
+            MigrationExecutor(connection).migrate(
+                [('accounting', '0008_loan_opening_equity_import_type')]
+            )
+        self.assertTrue(
+            FiscalYear.objects.filter(
+                ledger_id='business',
+                name='Migration guard business FY',
+            ).exists()
+        )
+
+    def test_populated_migration_preserves_financial_reports_and_reconciliations(self):
+        savings_service = self.savings_service_as(self.manager)
+        savings_account = savings_service.open_account(
+            branch_id=self.branch.pk,
+            product_id=self.savings_product.pk,
+            member_id=self.member.pk,
+            opened_at=date(2026, 1, 1),
+            opening_balance=Decimal('80.00'),
+            idempotency_key=uuid.uuid4(),
+        )
+        deposit = savings_service.deposit(
+            account_id=savings_account.pk,
+            amount=Decimal('15.00'),
+            transaction_date=date(2026, 1, 2),
+            payment_channel=SavingsTransaction.CHANNEL_CASH,
+            idempotency_key=uuid.uuid4(),
+        )
+        savings_service.reverse(
+            transaction_id=deposit.pk,
+            reversal_date=date(2026, 1, 3),
+            reason='Migration safety fixture reversal',
+        )
+
+        sheet, _ = self.prepare_sheet(
+            amount=self.installment.total_due,
+            collection_date=self.installment.due_date,
+        )
+        self.service_as(self.poster).post(
+            sheet_id=sheet.pk,
+            idempotency_key=uuid.uuid4(),
+        )
+        payment = LoanPayment.objects.get(loan=self.loan)
+        reversal = self.service_as(self.manager).request_reversal(
+            sheet_id=sheet.pk,
+            reversal_date=payment.payment_date + timedelta(days=1),
+            reason='Migration safety collection reversal',
+            idempotency_key=uuid.uuid4(),
+        )
+        self.service_as(self.checker).approve_reversal(reversal_id=reversal.pk)
+
+        closed_period = AccountingPeriod.objects.get(
+            fiscal_year__ledger_id=MICROFINANCE_LEDGER_CODE
+        )
+        closed_period.is_closed = True
+        closed_period.save(update_fields=['is_closed'])
+
+        before = self._migration_snapshot(
+            self.branch,
+            self.request,
+            as_of=date(2026, 12, 31),
+        )
+        previous = [('accounting', '0008_loan_opening_equity_import_type')]
+        try:
+            MigrationExecutor(connection).migrate(previous)
+            MigrationExecutor(connection).migrate(
+                [('accounting', '0009_ledger_and_more')]
+            )
+            after = self._migration_snapshot(
+                self.branch,
+                self.request,
+                as_of=date(2026, 12, 31),
+            )
+            self.assertEqual(before, after)
+            self.assertEqual(before['journal_entry_count'], len(before['journal_entries']))
+            self.assertEqual(
+                before['journal_debit_total'],
+                before['journal_credit_total'],
+            )
+            self.assertEqual(before['savings_reconciliation'][2], ZERO)
+            self.assertEqual(
+                before['loan_reconciliation'][0],
+                before['loan_reconciliation'][1],
+            )
+        finally:
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 class CollectionRouteTests(CollectionFixture, TestCase):

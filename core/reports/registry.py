@@ -128,6 +128,7 @@ def _trial_balance(request, filters):
         start_date=filters.start_date or date.min,
         end_date=filters.end_date,
         branch_ids=filters.branch_ids,
+        ledger="microfinance",
     )
     return [
         {
@@ -199,6 +200,7 @@ def _balance_sheet(request, filters):
         )
 
     fiscal_year = FiscalYear.objects.filter(
+        ledger_id="microfinance",
         start_date__lte=filters.end_date,
         end_date__gte=filters.end_date,
     ).first()

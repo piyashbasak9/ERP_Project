@@ -1,10 +1,14 @@
+import ast
+import inspect
 import uuid
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import RequestFactory, TestCase
+from django.db import DatabaseError, connection, transaction
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from core.accounts.models import Permission, Role, RolePermission, UserRole
@@ -13,6 +17,7 @@ from core.branch.models import Branch
 
 from .models import (
     BUSINESS_LEDGER_CODE,
+    MICROFINANCE_LEDGER_CODE,
     Account,
     AccountingPeriod,
     AccountReconciliation,
@@ -23,6 +28,41 @@ from .models import (
     SystemAccountMapping,
 )
 from .services import JournalService, ReconciliationService, build_trial_balance
+
+
+class ExplicitLedgerCallsiteTests(SimpleTestCase):
+    def test_journal_and_trial_balance_calls_must_resolve_a_ledger(self):
+        project_core = Path(__file__).resolve().parents[1]
+        missing_ledger = []
+        for source_path in project_core.rglob('*.py'):
+            if source_path.name == 'tests.py' or 'migrations' in source_path.parts:
+                continue
+            tree = ast.parse(source_path.read_text(encoding='utf-8'))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                function = node.func
+                name = (
+                    function.id
+                    if isinstance(function, ast.Name)
+                    else function.attr
+                    if isinstance(function, ast.Attribute)
+                    else ''
+                )
+                if name in {
+                    'JournalService',
+                    'ReconciliationService',
+                    'build_trial_balance',
+                } and not any(
+                    keyword.arg == 'ledger' for keyword in node.keywords
+                ):
+                    missing_ledger.append(f'{source_path}:{node.lineno}:{name}')
+
+        self.assertEqual(missing_ledger, [])
+        self.assertIs(
+            inspect.signature(JournalService).parameters['ledger'].default,
+            inspect.Parameter.empty,
+        )
 
 
 class JournalServiceTests(TestCase):
@@ -36,7 +76,9 @@ class JournalServiceTests(TestCase):
         self.request = RequestFactory().post('/accounting/journal-entries/')
         self.request.user = self.user
         self.request.active_branch_id = None
-        self.service = JournalService(self.request)
+        self.service = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         self.fiscal_year = FiscalYear.objects.create(
             name='FY 2025',
             start_date=date(2025, 1, 1),
@@ -122,6 +164,7 @@ class JournalServiceTests(TestCase):
             start_date=date(2025, 2, 1),
             end_date=date(2025, 2, 28),
             branch_ids={self.branch.pk},
+            ledger=MICROFINANCE_LEDGER_CODE,
         )
         self.assertEqual(report['totals']['debit'], Decimal('125.50'))
         self.assertEqual(report['totals']['credit'], Decimal('125.50'))
@@ -183,6 +226,118 @@ class JournalServiceTests(TestCase):
         self.assertEqual(microfinance_report['totals']['debit'], Decimal('0.00'))
         self.assertEqual(business_report['totals']['debit'], Decimal('125.50'))
 
+    def test_runtime_role_cannot_mutate_posted_journals_in_either_ledger(self):
+        microfinance_entry = self.create_balanced_entry()
+        self.service.post(entry_id=microfinance_entry.pk)
+
+        business = Ledger.objects.get(code=BUSINESS_LEDGER_CODE)
+        business_year = FiscalYear.objects.create(
+            ledger=business,
+            name='Runtime Business FY',
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 12, 31),
+        )
+        AccountingPeriod.objects.create(
+            ledger=business,
+            fiscal_year=business_year,
+            number=1,
+            name='Runtime Business period',
+            start_date=date(2025, 1, 1),
+            end_date=date(2025, 12, 31),
+        )
+        business_cash = Account.objects.create(
+            ledger=business,
+            code='RUNTIME-BUS-CASH',
+            name='Runtime business cash',
+            account_type=Account.ASSET,
+            normal_balance=Account.DEBIT,
+        )
+        business_revenue = Account.objects.create(
+            ledger=business,
+            code='RUNTIME-BUS-REV',
+            name='Runtime business revenue',
+            account_type=Account.INCOME,
+            normal_balance=Account.CREDIT,
+        )
+        business_service = JournalService(
+            self.request, ledger=BUSINESS_LEDGER_CODE
+        )
+        business_entry = business_service.create_entry(
+            branch_id=self.branch.pk,
+            journal_date=date(2025, 2, 1),
+            narration='Runtime business posting',
+        )
+        business_service.add_line(
+            entry_id=business_entry.pk,
+            account_id=business_cash.pk,
+            debit=Decimal('125.50'),
+        )
+        business_service.add_line(
+            entry_id=business_entry.pk,
+            account_id=business_revenue.pk,
+            credit=Decimal('125.50'),
+        )
+        business_service.post(entry_id=business_entry.pk)
+
+        database_dir = Path(__file__).resolve().parents[2] / 'database'
+        with connection.cursor() as cursor:
+            cursor.execute('GRANT USAGE ON SCHEMA public TO erp_runtime')
+            cursor.execute(
+                'GRANT SELECT, INSERT, UPDATE, DELETE '
+                'ON ALL TABLES IN SCHEMA public TO erp_runtime'
+            )
+            cursor.execute(
+                'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public '
+                'TO erp_runtime'
+            )
+            cursor.execute(
+                (database_dir / 'savings_runtime_role.sql').read_text(
+                    encoding='utf-8'
+                )
+            )
+            cursor.execute('SET ROLE erp_runtime')
+            try:
+                cursor.execute(
+                    "SELECT has_table_privilege("
+                    "'erp_runtime', 'accounting_ledgers', 'UPDATE'), "
+                    "has_table_privilege("
+                    "'erp_runtime', 'accounting_ledgers', 'DELETE')"
+                )
+                self.assertEqual(cursor.fetchone(), (False, False))
+
+                for entry in (microfinance_entry, business_entry):
+                    line = entry.lines.first()
+                    statements = (
+                        (
+                            'UPDATE accounting_journal_entries SET status = %s WHERE id = %s',
+                            [JournalEntry.STATUS_DRAFT, entry.pk],
+                        ),
+                        (
+                            'DELETE FROM accounting_journal_entries WHERE id = %s',
+                            [entry.pk],
+                        ),
+                        (
+                            'UPDATE accounting_journal_lines SET narration = %s WHERE id = %s',
+                            ['tampered', line.pk],
+                        ),
+                        (
+                            'DELETE FROM accounting_journal_lines WHERE id = %s',
+                            [line.pk],
+                        ),
+                    )
+                    for statement, params in statements:
+                        with (
+                            self.subTest(
+                                ledger=entry.ledger_id,
+                                statement=statement.split()[0:2],
+                            ),
+                            self.assertRaises(DatabaseError),
+                            transaction.atomic(),
+                        ):
+                            cursor.execute(statement, params)
+            finally:
+                cursor.execute('RESET ROLE')
+
     def test_posted_status_cannot_be_set_outside_the_journal_service(self):
         entry = self.create_balanced_entry()
         entry.status = JournalEntry.STATUS_POSTED
@@ -228,7 +383,9 @@ class JournalServiceTests(TestCase):
             branch=self.branch,
         )
         self.request.user = checker
-        posted = JournalService(self.request).post(entry_id=entry.pk)
+        posted = JournalService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        ).post(entry_id=entry.pk)
         self.assertEqual(posted.posted_by_id, checker.pk)
 
     def test_journal_create_reuses_an_idempotency_key(self):
@@ -252,7 +409,9 @@ class JournalServiceTests(TestCase):
     def test_reconciliation_requires_variance_notes_and_blocks_backdating(self):
         entry = self.create_balanced_entry()
         self.service.post(entry_id=entry.pk)
-        reconciliation_service = ReconciliationService(self.request)
+        reconciliation_service = ReconciliationService(
+            self.request, ledger=MICROFINANCE_LEDGER_CODE
+        )
         reconciliation = reconciliation_service.create(
             branch_id=self.branch.pk,
             account_id=self.cash.pk,
@@ -444,7 +603,7 @@ class AccountingViewTests(TestCase):
         request = RequestFactory().post('/accounting/journal-entries/')
         request.user = self.user
         request.active_branch_id = None
-        service = JournalService(request)
+        service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
         entry = service.create_entry(
             branch_id=self.branch.pk,
             journal_date=date(2025, 2, 1),
@@ -479,7 +638,7 @@ class AccountingViewTests(TestCase):
         request = RequestFactory().post('/accounting/journal-entries/')
         request.user = self.user
         request.active_branch_id = None
-        service = JournalService(request)
+        service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
         entry = service.create_entry(
             branch_id=self.branch.pk,
             journal_date=date(2025, 2, 1),
@@ -598,7 +757,7 @@ class AccountingViewTests(TestCase):
         request = RequestFactory().post('/accounting/journal-entries/')
         request.user = self.user
         request.active_branch_id = None
-        service = JournalService(request)
+        service = JournalService(request, ledger=MICROFINANCE_LEDGER_CODE)
         entry = service.create_entry(
             branch_id=self.branch.pk,
             journal_date=date(2025, 2, 1),
