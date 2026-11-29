@@ -133,6 +133,12 @@
             });
     });
 
+    document.addEventListener("shown.bs.dropdown", function (event) {
+        if (!menuBreakpoint.matches) return;
+        const group = event.target.closest?.("#erpMenu .erp-menu-list > .dropdown");
+        group?.querySelector(".dropdown-menu")?.scrollIntoView({block: "nearest"});
+    });
+
     document.addEventListener("keydown", function (event) {
         if (event.key === "Escape") setQuickActionsOpen(false);
         if (!menu?.classList.contains("show") || !menuBreakpoint.matches) return;

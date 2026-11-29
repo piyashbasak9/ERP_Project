@@ -1,4 +1,6 @@
 import re
+from datetime import date
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,16 +13,42 @@ from django.template.loader import get_template
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils import timezone
 
-from core.accounting.models import Account, SystemAccountMapping
+from core.accounting.models import (
+    Account,
+    AccountingPeriod,
+    FiscalYear,
+    JournalEntry,
+    SystemAccountMapping,
+)
+from core.accounts.models import Role
 from core.accounts.permission_utils import get_all_urls
-from core.branch.models import Branch
+from core.audit.models import AuditLog
+from core.branch.models import (
+    Branch,
+    BranchHoliday,
+    Center,
+    Group,
+    Member,
+    MemberKYC,
+    Staff,
+)
+from core.collections.models import CollectionSheet
 from core.common.middleware import ContentSecurityPolicyMiddleware
 from core.common.ui_registry import (
     LIST_PAGE_TEMPLATES,
     UI_PAGE_TYPES,
     get_ui_route_registry,
 )
+from core.common.workspaces import validate_route_registry
+from core.loans.models import (
+    Loan,
+    LoanApplication,
+    LoanApprovalTier,
+    LoanInstallment,
+    LoanProduct,
+)
 from core.reports.registry import REPORTS
+from core.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 
 
 class TemplateSecurityParser(HTMLParser):
@@ -100,6 +128,7 @@ class UIConventionRegistryTests(SimpleTestCase):
             if route['workspace'] is None
         }
         self.assertEqual(unregistered_workspace, {})
+        self.assertEqual(validate_route_registry(), [])
         self.assertTrue(
             {route['route_name'] for route in get_all_urls()} <= routes.keys()
         )
@@ -128,6 +157,22 @@ class UIConventionRegistryTests(SimpleTestCase):
 
 
 class UIConventionRenderTests(TestCase):
+    GET_ONLY_NON_PAGE_ROUTES = frozenset({
+        'favicon',
+        'health',
+        'Module_Members_photo',
+        'Module_Members_kyc_file',
+        'Module_Savings_statement_export',
+        'Module_Loans_classification_excel',
+        'Module_Loans_classification_pdf',
+        'Module_Collections_report_excel',
+        'Module_Collections_report_pdf',
+        'Module_Settings_system_logo',
+        'Module_Settings_organization_logo',
+        'Module_Import_errors',
+        'Module_Import_template',
+    })
+
     def setUp(self):
         branch = Branch.unscoped.create(
             name='UI Convention Branch',
@@ -140,21 +185,236 @@ class UIConventionRenderTests(TestCase):
             account_type=Account.ASSET,
             normal_balance=Account.DEBIT,
         )
-        SystemAccountMapping.objects.create(key='cash_in_hand', account=cash)
+        SystemAccountMapping.objects.update_or_create(
+            ledger_id='microfinance',
+            key='cash_in_hand',
+            defaults={'account': cash},
+        )
         savings = Account.objects.create(
             code='UIC-SAVINGS',
             name='UI convention savings',
             account_type=Account.LIABILITY,
             normal_balance=Account.CREDIT,
         )
-        SystemAccountMapping.objects.create(key='member_savings', account=savings)
+        SystemAccountMapping.objects.update_or_create(
+            ledger_id='microfinance',
+            key='member_savings',
+            defaults={'account': savings},
+        )
         user = get_user_model().objects.create_superuser(
             username='ui-convention-admin',
             email='ui-convention@example.invalid',
             password='UI-convention-only-password-123!',
             branch=branch,
         )
+        self.branch = branch
+        self.user = user
         self.client.force_login(user)
+        self._create_object_route_fixtures()
+
+    def _create_object_route_fixtures(self):
+        today = timezone.localdate()
+        center = Center.objects.create(
+            branch=self.branch, name='UI Convention Center', code='UIC-CENTER'
+        )
+        group = Group.objects.create(
+            branch=self.branch,
+            center=center,
+            name='UI Convention Group',
+            code='UIC-GROUP',
+        )
+        staff = Staff.objects.create(
+            branch=self.branch, full_name='UI Convention Staff'
+        )
+        member = Member.unscoped.create(
+            branch=self.branch,
+            center=center,
+            group=group,
+            member_code='UIC-MEMBER-001',
+            first_name='UI',
+            last_name='Convention',
+            status=Member.STATUS_ACTIVE,
+        )
+        MemberKYC.objects.create(
+            member=member,
+            document_type=MemberKYC.DOC_TYPE_NATIONAL_ID,
+            file_name='ui-convention-document.pdf',
+            mime_type='application/pdf',
+        )
+        holiday = BranchHoliday.objects.create(
+            branch=self.branch,
+            date=date(2026, 12, 25),
+            name='UI Convention Holiday',
+        )
+        audit_log = AuditLog.objects.create(
+            user=self.user,
+            user_name=self.user.username,
+            branch=self.branch,
+            action='Read',
+            entity_name='Sample',
+            entity_id='sample',
+        )
+
+        fiscal_year = FiscalYear.objects.create(
+            name='UI Convention Fiscal Year',
+            start_date=date(2000, 1, 1),
+            end_date=date(2099, 12, 31),
+        )
+        period = AccountingPeriod.objects.create(
+            fiscal_year=fiscal_year,
+            number=1,
+            name='UI Convention Period',
+            start_date=date(2000, 1, 1),
+            end_date=date(2099, 12, 31),
+        )
+        journal = JournalEntry.objects.create(
+            branch=self.branch,
+            fiscal_year=fiscal_year,
+            period=period,
+            voucher_type='journal',
+            voucher_number='UIC-JE-001',
+            journal_date=today,
+            narration='UI convention journal',
+            created_by=self.user,
+        )
+
+        savings_product = SavingsProduct.objects.create(
+            code='UIC-SAV',
+            name='UI Convention Savings',
+            savings_type=SavingsProduct.TYPE_GENERAL,
+        )
+        savings_account = SavingsAccount(
+            branch=self.branch,
+            product=savings_product,
+            member=member,
+            account_number='UIC-SAV-001',
+            status=SavingsAccount.STATUS_DORMANT,
+            opened_at=today,
+            created_by=self.user,
+        )
+        savings_account._savings_update_authorized = True
+        savings_account.save()
+        pending_transaction = SavingsTransaction.unscoped.create(
+            branch=self.branch,
+            account=savings_account,
+            transaction_type=SavingsTransaction.TYPE_WITHDRAWAL,
+            status=SavingsTransaction.STATUS_PENDING,
+            transaction_date=today,
+            amount=Decimal('1.00'),
+            balance_before=Decimal('1.00'),
+            balance_after=Decimal('0.00'),
+            created_by=self.user,
+        )
+        posted_transaction = SavingsTransaction(
+            branch=self.branch,
+            account=savings_account,
+            transaction_type=SavingsTransaction.TYPE_DEPOSIT,
+            status=SavingsTransaction.STATUS_PENDING,
+            transaction_date=today,
+            amount=Decimal('1.00'),
+            balance_before=Decimal('0.00'),
+            balance_after=Decimal('1.00'),
+            journal_entry=journal,
+            created_by=self.user,
+        )
+        posted_transaction.status = SavingsTransaction.STATUS_POSTED
+        posted_transaction._posting_authorized = True
+        posted_transaction.save()
+
+        loan_product = LoanProduct.objects.create(
+            code='UIC-LOAN',
+            name='UI Convention Loan',
+            interest_method=LoanProduct.METHOD_FLAT,
+            annual_interest_rate=Decimal(0),
+            min_amount=Decimal('1.00'),
+            max_amount=Decimal('1000.00'),
+            min_term=1,
+            max_term=12,
+            installment_frequency=LoanProduct.FREQUENCY_MONTHLY,
+        )
+        role = Role.objects.create(name='UI Convention Approval Role')
+        approval_tier = LoanApprovalTier.objects.create(
+            branch_type=self.branch.branch_type,
+            role=role,
+            amount_limit=Decimal('1000.00'),
+        )
+        application = LoanApplication.objects.create(
+            branch=self.branch,
+            member=member,
+            product=loan_product,
+            requested_amount=Decimal('100.00'),
+            approved_amount=Decimal('100.00'),
+            term=2,
+            purpose='UI convention fixture',
+            status=LoanApplication.STATUS_APPROVED,
+            created_by=self.user,
+            reviewed_by=self.user,
+        )
+        loan = Loan.objects.create(
+            branch=self.branch,
+            application=application,
+            member=member,
+            product=loan_product,
+            principal=Decimal('100.00'),
+            outstanding_principal=Decimal('100.00'),
+            status=Loan.STATUS_WRITTEN_OFF,
+            disbursed_at=today,
+            disbursed_by=self.user,
+            journal_entry=journal,
+            idempotency_key=uuid4(),
+            written_off_amount=Decimal('100.00'),
+        )
+        LoanInstallment.objects.create(
+            loan=loan,
+            schedule_version=1,
+            number=1,
+            due_date=today,
+            principal_due=Decimal('50.00'),
+            interest_due=Decimal('0.00'),
+        )
+        collection_sheet = CollectionSheet.unscoped.create(
+            branch=self.branch,
+            center=center,
+            field_officer=staff,
+            collection_date=today,
+            idempotency_key=uuid4(),
+            generated_by=self.user,
+        )
+
+        self.route_paths = {
+            'Module_Center_edit': f'/branch/centers/edit/{center.pk}/',
+            'Module_Group_edit': f'/branch/groups/edit/{group.pk}/',
+            'Module_Staff_edit': f'/branch/staff/edit/{staff.pk}/',
+            'Module_Members_edit': f'/branch/members/edit/{member.pk}/',
+            'Module_Members_detail': f'/branch/members/{member.pk}/',
+            'Module_Members_kyc': f'/branch/members/kyc/{member.pk}/',
+            'Module_BranchHoliday_edit': f'/branch/holidays/edit/{holiday.pk}/',
+            'Module_Audit_trail': f'/audit/trail/{audit_log.entity_name}/{audit_log.entity_id}/',
+            'Module_Accounting_journal_detail': f'/accounting/journal-entries/{journal.pk}/',
+            'Module_Accounting_journal_reverse': f'/accounting/journal-entries/{journal.pk}/reverse/',
+            'Module_Auth_edit_user': f'/accounts/users/edit/{self.user.pk}/',
+            'Module_Branch_edit_branch': f'/branch/edit/{self.branch.pk}/',
+            'Module_Savings_product_edit': f'/savings/products/edit/{savings_product.pk}/',
+            'Module_Savings_statement': f'/savings/accounts/{savings_account.pk}/statement/',
+            'Module_Savings_reactivation_form': f'/savings/accounts/{savings_account.pk}/reactivate/',
+            'Module_Savings_rejection_form': f'/savings/transactions/{pending_transaction.pk}/reject/',
+            'Module_Savings_reversal_form': f'/savings/transactions/{posted_transaction.pk}/reverse/',
+            'Module_Loans_product_edit': f'/loans/products/edit/{loan_product.pk}/',
+            'Module_Loans_approval_tier_edit': f'/loans/business-rules/approval-tiers/edit/{approval_tier.pk}/',
+            'Module_Loans_application_review': f'/loans/applications/{application.pk}/review/',
+            'Module_Loans_disbursement_add': f'/loans/applications/{application.pk}/disburse/',
+            'Module_Loans_repayment_add': f'/loans/{loan.pk}/repay/',
+            'Module_Loans_schedule': f'/loans/{loan.pk}/schedule/',
+            'Module_Loans_statement': f'/loans/{loan.pk}/statement/',
+            'Module_Loans_history': f'/loans/{loan.pk}/history/',
+            'Module_Loans_reschedule': f'/loans/{loan.pk}/reschedule/',
+            'Module_Loans_settle': f'/loans/{loan.pk}/settle/',
+            'Module_Loans_waive_interest': f'/loans/{loan.pk}/waive-interest/',
+            'Module_Loans_write_off': f'/loans/{loan.pk}/write-off/',
+            'Module_Loans_recovery': f'/loans/{loan.pk}/recovery/',
+            'Module_Collections_sheet_detail': f'/collections/sheets/{collection_sheet.pk}/',
+            'Module_Collections_sheet_print': f'/collections/sheets/{collection_sheet.pk}/print/',
+        }
 
     def test_dashboard_uses_shared_status_bar_shell(self):
         response = self.client.get('/')
@@ -168,7 +428,6 @@ class UIConventionRenderTests(TestCase):
     def test_registered_html_pages_render_type_markers(self):
         routes = get_ui_route_registry()
         violations = []
-        unavailable = []
         for route_name, route in routes.items():
             page_type = route['type']
             if page_type == 'non_page':
@@ -184,17 +443,14 @@ class UIConventionRenderTests(TestCase):
                 }.get(match.group('converter') or 'str', 'sample'),
                 route['path'],
             )
+            path = getattr(self, 'route_paths', {}).get(route_name, path)
             response = self.client.get(path, follow=True)
             content_type = response.headers.get('Content-Type', '')
             if response.status_code != 200 or not content_type.startswith('text/html'):
-                reason = (
+                violations.append(
                     f"{route_name}: HTTP {response.status_code} "
                     f"({content_type or 'no content type'})"
                 )
-                if response.status_code >= 500:
-                    violations.append(reason)
-                else:
-                    unavailable.append(reason)
                 continue
 
             html = response.content.decode(response.charset or 'utf-8')
@@ -237,8 +493,68 @@ class UIConventionRenderTests(TestCase):
         page_count = sum(route['type'] != 'non_page' for route in routes.values())
         print(
             f'UI convention render check visited {page_count} page routes; '
-            f'{len(unavailable)} object-dependent or non-HTML routes need fixtures: '
-            f'{unavailable}'
+            '0 routes need fixtures.'
+        )
+
+    def test_registered_non_page_routes_have_method_and_response_contracts(self):
+        routes = get_ui_route_registry()
+        non_page_names = {
+            name for name, route in routes.items() if route['type'] == 'non_page'
+        }
+        get_only_names = self.GET_ONLY_NON_PAGE_ROUTES | {
+            name
+            for name, route in routes.items()
+            if route['view']
+            in {
+                'core.reports.views.report_grid',
+                'core.reports.views.report_excel',
+                'core.reports.views.report_pdf',
+            }
+        }
+        self.assertTrue(
+            get_only_names <= non_page_names,
+            f'GET-only contract references unknown routes: '
+            f'{get_only_names - non_page_names}',
+        )
+
+        failures = []
+        for route_name in sorted(non_page_names):
+            route = routes[route_name]
+            path = re.sub(
+                r'<(?:(?P<converter>[a-zA-Z_]\w*):)?(?P<name>\w+)>',
+                lambda match: {
+                    'int': '1',
+                    'str': 'sample',
+                    'slug': 'sample',
+                    'uuid': str(uuid4()),
+                    'path': 'sample',
+                }.get(match.group('converter') or 'str', 'sample'),
+                route['path'],
+            )
+            path = self.route_paths.get(route_name, path)
+            response = self.client.get(path)
+            if route_name in get_only_names:
+                content_type = response.headers.get('Content-Type', '')
+                if response.status_code >= 500:
+                    failures.append(
+                        f'{route_name}: GET returned HTTP {response.status_code}'
+                    )
+                elif response.status_code == 200 and content_type.startswith(
+                    'text/html'
+                ):
+                    failures.append(
+                        f'{route_name}: non-page GET returned {content_type}'
+                    )
+            elif response.status_code != 405:
+                failures.append(
+                    f'{route_name}: state-changing GET returned '
+                    f'HTTP {response.status_code}'
+                )
+
+        self.assertEqual(
+            failures,
+            [],
+            f'Non-page route behavior failures: {failures}',
         )
 
     def test_registered_report_grids_return_success(self):

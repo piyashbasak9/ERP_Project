@@ -362,16 +362,31 @@ async function inspectInteractions(page, browserName, viewport, route, routeInde
 
     const reportFilterToggle = page.locator("[data-report-filter-toggle]").first();
     if (await reportFilterToggle.isVisible().catch(() => false)) {
+        const reportFilters = page.locator("#reportFilters");
+        const waitForReportFilterState = (expanded) => page.waitForFunction(
+            (expectedExpanded) => {
+                const button = document.querySelector("[data-report-filter-toggle]");
+                const form = document.querySelector("#reportFilters");
+                return button?.getAttribute("aria-expanded") === String(expectedExpanded)
+                    && Boolean(form) && form.hidden !== expectedExpanded;
+            },
+            expanded,
+            {timeout: 1500},
+        );
+        if (await reportFilterToggle.getAttribute("aria-expanded") === "true") {
+            await reportFilterToggle.click({timeout: 1500}).catch(() => {});
+            await waitForReportFilterState(false).catch(() => {});
+        }
         await reportFilterToggle.click({timeout: 1500}).catch(() => {});
-        await page.waitForTimeout(80);
+        await waitForReportFilterState(true).catch(() => {});
         const expanded = await reportFilterToggle.getAttribute("aria-expanded");
-        const reportFiltersVisible = await page.locator("#reportFilters").isVisible();
+        const reportFiltersVisible = await reportFilters.isVisible();
         if (expanded !== "true" || !reportFiltersVisible) {
             addFailure(browserName, viewport, route, "report filter panel did not open");
         }
         await inspectPage(page, browserName, viewport, route, routeIndex);
         await reportFilterToggle.click({timeout: 1500}).catch(() => {});
-        await page.waitForTimeout(80);
+        await waitForReportFilterState(false).catch(() => {});
     }
 
     const popupLink = page.locator("a[data-popup]").first();
@@ -479,9 +494,14 @@ async function main() {
                 const page = await context.newPage();
                 const consoleErrors = [];
                 page.on("console", (message) => {
-                    if (message.type() === "error") consoleErrors.push(message.text());
+                    if (message.type() === "error") {
+                        const location = message.location();
+                        consoleErrors.push(
+                            `${message.text()} (${location.url}:${location.lineNumber})`,
+                        );
+                    }
                 });
-                page.on("pageerror", (error) => consoleErrors.push(error.message));
+                page.on("pageerror", (error) => consoleErrors.push(error.stack || error.message));
 
                 const sharedNavSizes = new Map();
                 for (const [routeIndex, route] of paths.entries()) {
@@ -504,8 +524,23 @@ async function main() {
                         return Boolean(hasRows || (
                             state && !state.hidden && state.dataset.state !== "loading"
                         ));
-                    }, null, {timeout: 5000}).catch((error) => {
-                        addFailure(browserName, viewport, route, `grid load did not settle: ${error.message}`);
+                    }, null, {timeout: 5000}).catch(async (error) => {
+                        const gridState = await page.evaluate(() => {
+                            const root = document.querySelector("[data-list-page]");
+                            const state = root?.querySelector("[data-list-state]");
+                            return {
+                                state: state?.dataset.state || null,
+                                stateHidden: state?.hidden ?? null,
+                                pendingJQueryRequests: window.jQuery?.active ?? null,
+                                gridUrl: root?.dataset.gridUrl || null,
+                            };
+                        }).catch(() => null);
+                        addFailure(
+                            browserName,
+                            viewport,
+                            route,
+                            `grid load did not settle: ${error.message}; state=${JSON.stringify(gridState)}`,
+                        );
                     });
                     if (!response || !response.ok()) {
                         addFailure(browserName, viewport, route, `HTTP ${response ? response.status() : "no response"}`);

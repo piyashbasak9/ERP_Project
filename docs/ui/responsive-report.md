@@ -1,7 +1,7 @@
 # Responsive UI Audit
 
-HTML pages audited: **6** across **3** browser(s) and **12** viewport(s).
-Finding count: **0**. Registry routes not audited as HTML pages: **223**.
+HTML pages audited: **86** across **1** browser(s) and **3** viewport(s).
+Finding count: **0**. Registry routes not audited as HTML pages: **225**.
 
 | Check category | Failures after |
 |---|---:|
@@ -55,7 +55,7 @@ These routes are API endpoints, reject GET, do not resolve with the sample URL, 
 | `/accounting/journal-entries/add/` | Popup form fragment; rendered in its shared modal host |
 | `/accounting/journal-entries/1/` | HTTP 404 (text/html; charset=utf-8) |
 | `/accounting/journal-entries/1/post/` | HTTP 405 (text/html; charset=utf-8) |
-| `/accounting/journal-entries/1/reverse/` | HTTP 404 (text/html; charset=utf-8) |
+| `/accounting/journal-entries/1/reverse/` | Popup form fragment; rendered in its shared modal host |
 | `/accounting/reconciliation/add/` | Popup form fragment; rendered in its shared modal host |
 | `/accounting/reconciliation/1/confirm/` | HTTP 405 (text/html; charset=utf-8) |
 | `/savings/products/add/` | Popup form fragment; rendered in its shared modal host |
@@ -226,6 +226,8 @@ These routes are API endpoints, reject GET, do not resolve with the sample URL, 
 | `/reports/kyc-completeness/data/` | HTTP 200 (application/json) |
 | `/reports/kyc-completeness/export/excel/` | HTTP 200 (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet) |
 | `/reports/kyc-completeness/export/pdf/` | HTTP 200 (application/pdf) |
+| `/settings/business/` | Popup form fragment; rendered in its shared modal host |
+| `/settings/business/save/` | HTTP 405 (text/html; charset=utf-8) |
 | `/settings/system/logo/` | HTTP 404 (text/html; charset=utf-8) |
 | `/settings/system/save/` | HTTP 405 (text/html; charset=utf-8) |
 | `/settings/organization/save/` | HTTP 405 (text/html; charset=utf-8) |

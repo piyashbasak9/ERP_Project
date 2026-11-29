@@ -1064,6 +1064,8 @@ footer.footer-custom strong {
 
     .erp-dense-body--extended main.main-content {
         display: block;
+        flex: 0 0 auto;
+        margin-bottom: 1px;
         overflow: visible;
     }
 
@@ -1075,6 +1077,10 @@ footer.footer-custom strong {
 
     .erp-dense-body--extended .erp-list-grid-wrap {
         min-height: 360px;
+    }
+
+    .erp-dense-body--extended .erp-page-title {
+        margin-bottom: 2px;
     }
 }
 
@@ -1469,6 +1475,10 @@ footer.footer-custom strong {
     text-align: center;
 }
 
+.erp-dense-body .erp-list-state:not([hidden]) {
+    min-height: 0;
+}
+
 .erp-list-state p {
     margin: 0;
 }
@@ -1754,8 +1764,10 @@ footer.footer-custom strong {
 
     .erp-menu-list .dropdown-menu {
         position: static !important;
+        max-height: calc(100dvh - 120px);
         margin: 2px 0 6px;
         padding: 4px;
+        overflow-y: auto;
         border: 0;
         border-radius: 8px;
         background: rgba(255, 255, 255, 0.08);
@@ -1926,6 +1938,10 @@ footer.footer-custom strong {
     .erp-list-grid-wrap {
         min-height: 320px;
         overflow-x: auto;
+    }
+
+    .erp-dense-body .erp-list-grid-wrap {
+        min-height: 0;
     }
 
     .erp-list-grid-wrap .ui-jqgrid {
@@ -2170,6 +2186,11 @@ main.main-content {
     width: min(100%, 1500px);
     margin: 0 auto;
     padding: 1.75rem clamp(1rem, 3vw, 2.5rem) 2.5rem;
+}
+
+body:not(.erp-dense-body):not(.erp-dashboard-body) main.main-content {
+    flex-shrink: 0;
+    margin-bottom: 1px;
 }
 
 main.main-content > .container,
@@ -4729,9 +4750,10 @@ body > #erp-header.erp-header {
     .erp-menu-mobile-tools .erp-workspace-form select {
         flex: 1;
         max-width: none;
-        min-height: 40px;
+        min-height: 44px;
     }
     .erp-menu-mobile-tools .erp-workspace-form button {
-        min-height: 40px;
+        min-height: 44px;
+        font-size: 14px;
     }
 }

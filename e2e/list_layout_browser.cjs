@@ -198,6 +198,7 @@ async function main() {
                     window.erpHeaderBeforeNavigation,
                 ).backgroundColor;
             });
+            await page.getByRole("button", {name: "System"}).click();
             await page.locator(`.erp-menu-list a[href="${notificationPath}"]`).click();
             await page.waitForURL(new URL(notificationPath, baseUrl).toString());
             const notificationNavigation = await page.evaluate(() => ({
@@ -252,6 +253,7 @@ async function main() {
             await responsivePage.locator(".erp-menu-toggle").click();
             await responsivePage.waitForFunction(() =>
                 document.querySelector("#erpMenu").classList.contains("show"));
+            await responsivePage.getByRole("button", {name: "System"}).click();
             await responsivePage.locator(`.erp-menu-list a[href="${notificationPath}"]`).click();
             await responsivePage.waitForURL(new URL(notificationPath, baseUrl).toString());
             const responsiveNavigation = await responsivePage.evaluate(() => ({

@@ -43,26 +43,8 @@
             <ul class="erp-menu-list">
                 {% if active_workspace == 'business' %}
                 <li><a class="erp-menu-link{% if '/business/' in request.path %} active{% endif %}" href="{% url 'business:business_dashboard' %}">Dashboard</a></li>
-                {% can 'Module_Settings_business' as can_business_settings %}
-                {% can 'Module_Auth_list_roles' as can_list_roles %}
-                {% can 'Module_Auth_list_users' as can_list_users %}
-                {% can 'Module_Settings_index' as can_settings %}
-                {% can 'Module_Audit_logs' as can_audit %}
-                {% can 'Module_Import_list' as can_imports %}
-                {% if can_business_settings or can_list_roles or can_list_users or can_settings or can_audit or can_imports %}
-                <li class="dropdown">
-                    <button class="erp-menu-link dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">System</button>
-                    <ul class="dropdown-menu">
-                        {% if can_list_roles %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_roles' %}">Roles</a></li>{% endif %}
-                        {% if can_list_users %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_users' %}">Users</a></li>{% endif %}
-                        {% if can_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_index' %}">Settings</a></li>{% endif %}
-                        {% if can_business_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_business' %}?popup=1">Business settings</a></li>{% endif %}
-                        {% if can_audit %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_logs' %}">Audit</a></li>{% endif %}
-                        {% if can_imports %}<li><a class="dropdown-item" href="{% url 'bulk_imports:Module_Import_list' %}">Imports</a></li>{% endif %}
-                    </ul>
-                </li>
-                {% endif %}
-                {% else %}
+                {% include 'partials/system_menu.html' %}
+                {% elif active_workspace == 'microfinance' %}
                 <li><a class="erp-menu-link{% if request.path == '/' %} active{% endif %}" href="{% url 'Module_Home_home' %}">Dashboard</a></li>
                 {% can 'Module_Branch_index_branch' as can_view_branches %}
                 {% can 'Module_Branch_tree' as can_view_branch_tree %}
@@ -71,11 +53,10 @@
                 {% can 'Module_Staff_list' as can_staff %}
                 {% can 'Module_BranchHoliday_list' as can_holidays %}
                 {% can 'Module_Branch_day_end_checklist' as can_day_end %}
-                {% if can_view_branches or can_view_branch_tree or can_centers or can_groups or can_staff or can_holidays or can_day_end %}
+                {% if can_view_branch_tree or can_centers or can_groups or can_staff or can_holidays or can_day_end %}
                 <li class="dropdown">
                     <button class="erp-menu-link dropdown-toggle{% if '/branch/' in request.path and '/members/' not in request.path %} active{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false">Organization</button>
                     <ul class="dropdown-menu">
-                        {% if can_view_branches %}<li><a class="dropdown-item" href="{% url 'branch:Module_Branch_index_branch' %}">Branches</a></li>{% endif %}
                         {% if can_view_branch_tree %}<li><a class="dropdown-item" href="{% url 'branch:Module_Branch_tree' %}">Hierarchy</a></li>{% endif %}
                         {% if can_centers %}<li><a class="dropdown-item" href="{% url 'branch:Module_Center_list' %}">Centers</a></li>{% endif %}
                         {% if can_groups %}<li><a class="dropdown-item" href="{% url 'branch:Module_Group_list' %}">Groups</a></li>{% endif %}
@@ -167,29 +148,9 @@
                 {% endif %}
                 {% can 'Module_Reports_index' as can_report_index %}
                 {% if can_report_index %}<li><a class="erp-menu-link{% if '/reports/' in request.path %} active{% endif %}" href="{% url 'reports:Module_Reports_index' %}">Reports</a></li>{% endif %}
-                {% can 'Module_Auth_list_roles' as can_list_roles %}
-                {% can 'Module_Auth_list_users' as can_list_users %}
-                {% can 'Module_Settings_index' as can_settings %}
-                {% can 'Module_Audit_logs' as can_audit %}
-                {% can 'Module_Audit_events' as can_audit_events %}
-                {% can 'Module_Audit_dashboard' as can_audit_dashboard %}
-                {% if can_list_roles or can_list_users or can_settings or can_audit or can_audit_events or can_audit_dashboard %}
-                <li class="dropdown">
-                    <button class="erp-menu-link dropdown-toggle{% if '/accounts/' in request.path or '/settings/' in request.path or '/audit/' in request.path %} active{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false">Administration</button>
-                    <ul class="dropdown-menu">
-                        {% if can_list_roles %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_roles' %}">Roles</a></li>{% endif %}
-                        {% if can_list_users %}<li><a class="dropdown-item" href="{% url 'accounts:Module_Auth_list_users' %}">Users</a></li>{% endif %}
-                        {% if can_settings %}<li><a class="dropdown-item" href="{% url 'configuration:Module_Settings_index' %}">Settings</a></li>{% endif %}
-                        {% if can_audit %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_logs' %}">Audit</a></li>{% endif %}
-                        {% if can_audit_events %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_events' %}">Audit events</a></li>{% endif %}
-                        {% if can_audit_dashboard %}<li><a class="dropdown-item" href="{% url 'audit:Module_Audit_dashboard' %}">Audit dashboard</a></li>{% endif %}
-                    </ul>
-                </li>
-                {% endif %}
-                {% can 'Module_Import_list' as can_imports %}
-                {% if can_imports %}<li><a class="erp-menu-link{% if '/imports/' in request.path %} active{% endif %}" href="{% url 'bulk_imports:Module_Import_list' %}">Imports</a></li>{% endif %}
-                {% can 'Module_Notifications_list' as can_notifications %}
-                {% if can_notifications %}<li><a class="erp-menu-link{% if '/notifications/' in request.path %} active{% endif %}" href="{% url 'notifications:Module_Notifications_list' %}">Notifications</a></li>{% endif %}
+                {% include 'partials/system_menu.html' %}
+                {% else %}
+                {% include 'partials/system_menu.html' %}
                 {% endif %}
             </ul>
             <div class="erp-menu-mobile-tools" id="erpMenuMobileTools"></div>
