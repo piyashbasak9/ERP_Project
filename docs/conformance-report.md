@@ -1,28 +1,26 @@
 # Phase 8 Conformance and Security Review
 
-**Review date:** 2026-11-02
-**Scope:** README sections 1–26, all current `Partial`, `Planned`, and `Not done` items, and the Phase 8 security/deployment continuation.  
-**Method:** Repository/code inspection, a focused database-independent test run, Ruff and diff checks, and review of migration state. PostgreSQL-backed checks for the current MFA-removal changes could not be run because usable database credentials were not provided for this run. Previously recorded full-suite and security-tool results predate MFA removal and are historical only. Nginx validation, encrypted restore execution, hosted CI and live deployment still require operational validation. A requirement is `Done` only where code/configuration and relevant current test or direct operational evidence exists.
+**Review date:** 2026-11-29
+**Scope:** B1 close-out on `feature/business-module`; no B2 work.
+**Method:** Full PostgreSQL pytest suite, focused XSS, route-audit and UI checks, Playwright smoke tests, Ruff, Bandit, pip-audit and detect-secrets. Status is `Done` only where the relevant implementation and test evidence pass; external bucket/IAM, hosted CI and host operations remain separate.
 
-## Phase 8 continuation status
-
-**Operator-requested scope change:** MFA has been removed from the application.
-Migration `accounts.0005_remove_mfa` deletes stored TOTP devices and recovery
-codes. Historical test results below that mention MFA predate this change and
-are not evidence for the current code.
+## Current B1 verification
 
 | Request | Status | Current evidence and remaining verification |
 |---|---|---|
-| Production PostgreSQL TLS must reject downgrade modes; development/test remain relaxed | Done | `ERP/settings.py::resolve_database_ssl_options` fails closed and supports CA-driven `verify-full`; current TLS unit tests passed (including `prefer`/`disable` rejection) and the production-like Django check passed. A live PostgreSQL TLS handshake was not performed. |
-| TOTP MFA for superusers/admin roles | Removed at operator request | Routes, enrollment/verification/reset pages, middleware enforcement, dependencies, configuration and management command were removed. Migration `accounts.0005_remove_mfa` deletes the recovery-code table and drops `otp_totp_totpdevice`; its reverse operation does not restore enrollment data. The focused run passed 8 database-independent tests; direct login and database migration tests remain unverified on PostgreSQL. |
-| Absolute session deadline | Done | The full PostgreSQL suite passes controlled-clock absolute-deadline tests alongside idle expiry and JSON-client behavior; the default is 12 hours and configurable. |
-| XSS audit and stored-payload coverage across editable fields, pages and grids | Partial | Source regressions cover template/Python unsafe-marking, first-party JS markup sinks and jqGrid auto-encoding. Stored `<script>`/quote tests pass for branch/member/address/KYC, loan and savings products, collection reasons, and member-report page/grid/popup/XLSX/PDF paths. This is representative rather than an exhaustive field-by-field browser matrix. |
-| Ubuntu systemd, Nginx, health and request-ID JSON logging | Partial | Non-root Gunicorn/Celery units, systemd hardening, TLS redirects/HSTS, rate limits, static/private-media routing, release/rollback scripts and host backup timers are checked in. `systemd-analyze verify` returned nonzero because host executables are not installed; Nginx is unavailable locally, and live service smoke tests remain pending. |
-| Runtime/owner database roles and append-only table grants | Partial | Provisioning applies to the application database, avoids cluster-wide ownership reassignment, and post-migration runtime grants reuse `database/savings_runtime_role.sql`. Fresh production-role execution and privilege verification remain pending. |
-| Encrypted DB/private-media backup, restore and CI scratch restore test | Partial | age-based scripts and a collision-safe disposable-database CI round trip are configured. Local execution was unavailable because `age` and `age-keygen` are not installed; no hosted workflow run is evidenced. |
-| Protected runtime, role and backup environment templates | Done | `.env.production.example` contains runtime settings, while separate role/backup templates are installed under `/etc/erp`; all example secrets and deployment-specific values are blank. |
-| PostgreSQL CI, Ruff/Bandit/pip-audit/Gitleaks/deploy check and approval-gated Linux test deployment | Partial | The workflow provisions PostgreSQL directly on the Ubuntu runner, runs the encrypted scratch restore test and required scans, and gates a Linux release on the `test` environment. No current hosted run is evidenced; environment reviewers and the self-hosted Linux runner remain external configuration. |
-| Deployment runbook, README status and conformance report | Partial | `docs/DEPLOYMENT.md` and status updates are present. Host installation and operational steps have not been exercised; some baseline matrix entries below remain historical. |
+| Full PostgreSQL suite | Done | `pytest -vv --tb=long --color=no --strict-config --strict-markers`: 1,824 passed, 312 subtests passed, zero failures/errors/skips (229.25s). |
+| Stored-XSS matrix | Done | Nine focused cases passed across safe templates/JS sinks, member details, loan/savings grids and popups, collection pages, and report exports. |
+| UI conventions and route audit | Done | Eight UI tests passed; all 154 page routes rendered and zero routes need fixtures. The route mutation audit passed 1,444 cases. |
+| Playwright smoke | Done | Desktop layout: one test passed at 1366×768 and 1920×1080. Chromium responsive smoke visited 86 HTML routes across phone/tablet/desktop with zero failures. |
+| Ledger migration safety | Done | Empty up/down, populated financial snapshots, and protected reverse migration tests pass; existing report totals, reconciliations, journal counts/totals remain unchanged. |
+| Explicit ledger and runtime database permissions | Done | AST call-site test requires explicit ledgers; runtime-role test denies mutation of posted journals in both ledgers. |
+| Storage controls | Partial | Upload validation, branch-scoped access/auditing, local photo/KYC flows, copy-command behavior, environment validation and fake-client `verify_storage` tests pass. No signed/public URL is issued; downloads stream through the authenticated view. A live bucket/IAM check remains unrun. |
+| Production MFA and deploy check | Done | Production requires `MFA_ENFORCEMENT_MODE=all`; `ProductionDeployCheckTests.test_check_deploy_passes_with_production_mfa_environment` passes and asserts zero warnings. A direct check in this working tree is correctly blocked by the ignored local settings file; the isolated production-like test excludes it. |
+| Dependency, code and secret scans | Done | Ruff/Bandit pass; pip-audit reports no known vulnerabilities. The detect-secrets baseline contains 47 reviewed false positives (46 keyword, one bundled-font code point); current-file and full branch-history scans report no unreviewed finding. |
+| B1 approval | Partial | Local verification gates pass. Approval remains pending until external bucket/IAM validation; B2 has not started. |
+
+The older conformance matrices and run records below are historical snapshots;
+the table above is the current B1 close-out evidence.
 
 ## Version-one close-out
 
@@ -32,7 +30,7 @@ are not evidence for the current code.
 | Role-specific daily workflow guide | Done | `docs/USER_GUIDE.md` gives role steps, menu/direct paths and expected results. |
 | End-to-end UAT plan | Done | `docs/UAT_PLAN.md` has 16 acceptance scenarios and pass/fail fields. |
 | Data migration guide | Done | `docs/DATA_MIGRATION.md` defines workbook columns, order, reconciliations, cut-over and rollback. |
-| PostgreSQL full suite and local quality gates | Partial | The 1,762-test/284-subtest full-suite result is historical and predates MFA removal. Current post-removal checks are recorded below; PostgreSQL-backed validation remains outstanding. |
+| PostgreSQL full suite and local quality gates | Done | Current B1 verification above records the complete PostgreSQL suite and requested local gates; host operations and hosted CI remain external. |
 
 ### Remaining work
 
@@ -83,7 +81,7 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 5.2.b | Argon2 password hashing | Done | `ERP/settings.py`; password hashers include Argon2 | Low | Keep Argon2 first in the production hasher list. |
 | 5.2.c | django-axes brute-force protection | Partial | Axes configured in `ERP/settings.py`; lockout audit test exists, but lockout enforcement is not proven | Medium | Add threshold, cooldown and reset-on-success tests. |
 | 5.2.d | Content Security Policy | Done | `core/common/middleware.py`; `ContentSecurityPolicyTests.test_policy_blocks_inline_and_external_scripts` and `test_templates_have_no_inline_scripts_external_assets_or_event_handlers` | Medium | Keep policy tests and dependency pins current. |
-| 5.2.e | MFA for administrators | Not implemented by operator request | MFA routes, middleware, dependencies and stored device/recovery-code tables are removed; `accounts.0005_remove_mfa` performs the database cleanup | High | If MFA is required by policy later, reintroduce it as a separately reviewed security feature. |
+| 5.2.e | MFA for administrators | Done | Production MFA is enforced for every user with TOTP enrollment/verification, encrypted device secrets and replay-counter checks; the production-like deploy check requires `MFA_ENFORCEMENT_MODE=all`. | High | Protect the stable encryption key and retain controlled account-recovery procedures. |
 | 5.2.f | WhiteNoise or Nginx static-file serving | Partial | `deploy/nginx.conf` serves release static files; Nginx syntax/runtime validation is pending | Low | Validate the site configuration and static-file smoke test on Ubuntu. |
 | 5.2.g | Gunicorn behind Nginx/TLS | Partial | Hardened systemd Gunicorn/Celery units, TLS proxying and internal private-media routing exist; host deployment is not validated | Medium | Validate systemd/Nginx and run an HTTPS/private-media smoke test. |
 | 5.2.h | Celery background jobs | Partial | Celery worker/beat services are configured; existing management-command jobs have not been migrated or verified as Celery tasks | Low | Keep actual scheduled-job implementation/status explicit. |
@@ -159,14 +157,14 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 11.3.f | Permission revocation applies on the next request across workers | Partial | `core/configuration/services.py` and DB-authoritative permission reads; `test_permission_revocation_is_immediate_across_clients_with_shared_cache_config` uses clients, not separate worker processes | Medium | Add an integration test using two independent processes/workers sharing the configured cache. |
 | 11.4 | Permission sync, readable role matrix, protected system roles and audited changes | Partial | `sync_permissions`, role views and audit tests exist; complete role-delete/default seeding and old/new value coverage is incomplete | Medium | Complete role lifecycle and verify no new permission is granted by default. |
 | 11.5.a | Argon2, password policy, password confirmation and Axes lockout | Partial | `ERP/settings.py`; lockout audit test exists, but lockout enforcement and password history/expiry are not fully tested | Medium | Add acceptance tests for each configured validator and lockout threshold/cool-off. |
-| 11.5.b | Password reset, forced password change, generic errors, safe redirect and account deactivation | Partial | MFA was removed at operator request; password reset, forced change, generic errors and deactivation remain planned gaps | High | Implement the separately planned password/account lifecycle flows. |
+| 11.5.b | Password reset, forced password change, generic errors, safe redirect and account deactivation | Partial | Password reset, forced change, generic errors and deactivation remain planned gaps; production MFA is enforced separately. | High | Implement the separately planned password/account lifecycle flows. |
 | 11.5.c | Idle and absolute session expiry | Done | `core/accounts/middleware.py` enforces both deadlines; the full PostgreSQL suite passes controlled-clock expiry tests | Medium | Preserve the controlled-clock regression when changing session handling. |
 | 11.6.a | Production DEBUG, hosts, secret, HTTPS, cookies and HSTS settings | Partial | Current `check --deploy` passed with a strong ephemeral key, reserved example host and production-like settings; deployment-specific values and live proxy behavior were not validated | High | Validate the actual deployment environment and proxy configuration before rollout. |
 | 11.6.b | Database uses TLS and validates its certificate in production | Partial | Production settings reject `allow`/`prefer`/`disable`, default to `require`, and use `verify-full` with `DB_SSL_CA_PATH`; no live handshake is evidenced | Medium | Run TLS-mode tests and validate against the deployed PostgreSQL CA/hostname. |
 | 11.7.1 | Default-deny access control, route classification and bypass policy | Partial | See rows 11.1–11.3; route tests do not classify every framework route and superusers bypass | High | Complete route coverage and privileged-account protection. |
 | 11.7.2 | CSRF protection for every form, mutation and AJAX request | Partial | CSRF middleware and AJAX header are configured; explicit CSRF rejection tests are absent | High | Add enforced CSRF tests across all mutations and AJAX saves. |
 | 11.7.3 | CSP, self-hosted vendor files, no inline scripts and security headers | Done | `core/common/middleware.py`, `ERP/settings.py`, pinned `package.json`/`package-lock.json`, self-hosted `static/vendor/`; CSP and whole-template policy tests pass | Medium | Retain same-origin-only script policy and test new templates/assets. |
-| 11.7.4 | Password reset, forced change and lockout | Partial | Axes protects password login; MFA was removed at operator request. Password reset and forced change remain absent. | High | Implement remaining password flows; retain Axes lockout. |
+| 11.7.4 | Password reset, forced change and lockout | Partial | Axes protects password login and production MFA is enforced; password reset and forced change remain absent. | High | Implement remaining password flows; retain Axes lockout. |
 | 11.7.5 | Idle and absolute session expiry | Done | Idle and absolute middleware are implemented; controlled-clock tests pass in the full PostgreSQL run | Medium | Retain the timeout regressions. |
 | 11.7.6 | Private media, upload validation, permission and branch-scoped download | Partial | Upload validation and X-Accel internal media responses are implemented; anonymous/permission/branch download tests remain incomplete | High | Run/add download authorization and branch-denial tests. |
 | 11.7.7 | Template escaping and jqGrid cell encoding | Partial | Source regressions scan templates/Python and JavaScript markup sinks; every first-party jqGrid is checked for `autoencode: true`. PostgreSQL stored-payload tests cover branch/member/KYC/product/collection/report examples including grids, popups and exports. The full field-by-field browser matrix remains open. | Medium | Complete remaining field-specific browser coverage before claiming exhaustive XSS verification. |
@@ -175,16 +173,16 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 11.7.10 | Clickjacking, open redirect, brute force and host-header protections | Partial | Frame/referrer/nosniff settings and Axes are configured; no complete malicious-next/host/CSRF test matrix | Medium | Add explicit redirect, host, rate-limit and security-header tests. |
 | 11.7.11 | Secret handling, error disclosure, sensitive-data logging and database least privilege | Partial | `.env` is ignored/not tracked; audit redaction tests and runtime-role SQL exist; custom logging/error-page controls are incomplete | Medium | Add error/logging configuration and sensitive-data regression tests. |
 | 11.7.12 | Dependency scanning, backups and restore testing | Partial | Current Bandit and pip-audit pass; encrypted backup/restore workflow is configured but has not run in this environment | Medium | Run the encrypted scratch restore in CI. |
-| 11.8.1 | Remove committed database credentials and consolidate ORM | Partial | `ERP/settings.py` reads environment and uses Django ORM/migrations; Gitleaks history scanning is unavailable locally, so repository history is not currently verified | Low | Run Gitleaks in CI and rotate any credentials found in history. |
+| 11.8.1 | Remove committed database credentials and consolidate ORM | Done | `ERP/settings.py` reads environment and uses Django ORM/migrations; detect-secrets scans current files and the full current-branch history with no unreviewed finding. | Low | Retain the pinned scanner and reviewed baseline. |
 | 11.8.2 | Remove public `/media/` access and protect private personal files | Partial | Private-file views and upload checks exist, but storage root and download authorization tests need hardening | High | Complete the controls in 11.7.6. |
-| 11.8.3 | Restrict staff bypass; superuser-only bypass | Partial | Superuser bypass exists; `is_staff` denial test not identified; MFA is not included by operator request | Medium | Add an explicit staff-only denial test. |
+| 11.8.3 | Restrict staff bypass; superuser-only bypass | Partial | Superuser bypass exists; the explicit `is_staff` denial test remains to be identified. Production MFA is enforced for all users. | Medium | Add an explicit staff-only denial test. |
 | 11.8.4 | Default-deny unclassified routes | Partial | App route tests exist; framework routes are not all classified | High | Complete global route-classification coverage. |
 | 11.8.5 | POST-only delete routes with CSRF and audit | Partial | POST-only and audit tests exist; CSRF enforcement test is missing | High | Add CSRF rejection tests to the route matrix. |
 | 11.8.6 | Retire SQLAlchemy/Alembic and use Django migrations | Done | `ERP/` and `core/` use Django ORM/migrations; no production raw SQL/SQLAlchemy use found | Low | Keep historical artifacts clearly marked retired. |
 | 11.8.7 | Brute-force protection | Partial | Axes configured; lockout audit test exists, but enforcement test and rate limits for reset/export are absent | Medium | Add lockout and abuse-limit enforcement coverage. |
 | 11.8.8 | Production configuration baseline | Partial | Production-like `check --deploy` passes with a temporary validation key; production DB TLS defaults to `require`, while development/test settings remain relaxed. A live TLS handshake and host environment validation remain open. | High | Verify deployed host configuration and PostgreSQL TLS. |
 | 11.8.9 | Password policy and forced change | Partial | Argon2/validators exist; forced password change and password history/expiry are absent | Medium | Implement and test the missing policy controls. |
-| 11.8.10 | Ignore database files, virtual environments and secrets (reviewed history) | Partial | `.gitignore` excludes local environment/database files and `.env` is not tracked; no current Gitleaks history scan is available | Low | Run the configured history scan in CI. |
+| 11.8.10 | Ignore database files, virtual environments and secrets (reviewed history) | Done | `.gitignore` excludes local environment/database files and `.env` is not tracked; the reviewed detect-secrets baseline and current branch-history scan pass. | Low | Keep ignored local files out of commits and maintain the scanner baseline. |
 | 11.8.11 | Self-host scripts, remove inline scripts and enforce CSP | Done | Vendors are pinned and self-hosted; page scripts moved to `static/js/`; CSP is active and enforced by `core/common/tests.py` | Medium | Preserve the CSP and template regression tests. |
 | 11.8.12 | Full audit trail, not only created/updated columns (covered scope) | Done | `core/audit/`; audit screens, trigger and mutation tests | Medium | Expand producers and retention/archival. |
 | 11.8.13 | Soft deletion, uniqueness and list filtering | Partial | Branch soft-delete and status tests exist; complete conditional uniqueness evidence not established | Low | Add inactive-code reuse and filtered-list tests. |
@@ -251,7 +249,7 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 20.1 | PostgreSQL integration test suite with zero skips/errors | Partial | Historical pre-continuation baseline: 1,693 passed/278 subtests, zero skips/errors. Current full run is blocked because local PostgreSQL has no usable `piyash` role/test credentials | High | Run the complete updated suite against the CI PostgreSQL service and retain zero skips/errors. |
 | 20.2 | Route classification, login redirect, permissions, POST-only and CSRF matrix | Partial | Route permissions and method tests exist; explicit CSRF rejection and every-framework-route classification are missing | High | Complete the coverage described in section 11.3. |
 | 20.3 | Private files, branch isolation, hierarchy and forged-ID tests | Partial | X-Accel private-media responses and branch-scoped paths are implemented; download authorization/branch tests remain incomplete | High | Run/add anonymous, permission and cross-branch download tests. |
-| 20.4 | Password, session, loan, allocation, ledger, immutability, concurrency, idempotency and audit tests | Partial | Controlled-clock session tests are authored; current PostgreSQL execution and exhaustive event coverage are absent. MFA tests were removed with the feature. | Medium | Run new tests and close remaining coverage gaps. |
+| 20.4 | Password, session, loan, allocation, ledger, immutability, concurrency, idempotency and audit tests | Done | Current PostgreSQL suite passes, including MFA, ledger, runtime-role, concurrency, idempotency and audit tests. Broader operational acceptance remains. | Medium | Preserve the regression suite and close remaining operational gaps. |
 | 20.5 | Notification and import tests for implemented scope | Done | `core/notifications/tests.py`, `core/bulk_imports/tests.py`; all included in final suite | Low | Keep malicious-file and retry tests on PostgreSQL CI. |
 | 20.6 | Playwright end-to-end coverage | Missing | No Playwright suite/workflow found | Medium | Add browser-level smoke tests for login, popup, reports and notification workflows. |
 | 20.7 | CI runs full suite and requested scans | Partial | Local full PostgreSQL pytest, Ruff, Bandit, pip-audit and deploy check pass; Gitleaks/restore and hosted workflow execution remain unverified | Medium | Run hosted CI and address any failures before approval. |
@@ -281,7 +279,7 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 22.10 | Translation-ready UI, Unicode and English-first support | Partial | Unicode/Django language context exist; complete catalogs and string extraction remain | Low | Complete translation catalogs. |
 | 22.11 | Thin views, service layer, type hints and maintainable conventions | Partial | Services exist; Ruff passes; type-hint/architecture compliance is not globally verified | Medium | Add focused static checks and module-level review. |
 | 23.0 | Phase 0 platform | Done | Dashboard, login, branch CRUD, RBAC and popup tests in `core/accounts/tests.py` and `core/branch/tests.py` | Low | None for stated phase scope. |
-| 23.1 | Phase 1 security and foundation | Partial | ORM consolidation, environment config, Argon2/Axes, route middleware, CSP, absolute session limit and TLS downgrade rejection are implemented; MFA was removed at operator request, and broader platform gaps remain | High | Close the remaining coverage gaps listed in this report. |
+| 23.1 | Phase 1 security and foundation | Partial | ORM consolidation, environment config, Argon2/Axes, route middleware, CSP, absolute session limit, TLS downgrade rejection and production MFA enforcement are implemented; broader platform gaps remain. | High | Close the remaining coverage gaps listed in this report. |
 | 23.2 | Phase 2 organization and members | Partial | Hierarchy, centers/groups, staff, member/KYC functionality and tests in `core/branch/`; full lifecycle/isolation evidence remains | High | Close rows 7.2–7.3 and 12. |
 | 23.3 | Phase 3 accounting core | Partial | Accounts, journals, postings and trial balance in `core/accounting/`; fiscal close/drill-down/reconciliation remain | High | Close rows 7.7 and 9. |
 | 23.4 | Phase 4 savings | Partial | Products, accounts, transactions, interest and postings tested in `core/savings/`; scheduled automation/transfers remain | Medium | Close row 7.4.c when operationally approved. |
@@ -290,7 +288,7 @@ The `Risk` column estimates the impact of a conformance gap; it is not the secur
 | 23.7 | Phase 7 reporting and control | Done | Reports, dashboards, day-end, notifications, imports, settings and audit tests are cited in section 7 | Low | None for implemented scope; keep known partials visible. |
 | 23.8 | Phase 8 hardening and go-live | Partial | Hardening/deployment artifacts are present; Linux deployment, backup-restore and operational acceptance are unverified; independent penetration/load tests, UAT, training and rollout remain | High | Complete all technical and operational gates before go-live approval. |
 | 24.1 | Branching, commits, reviews, Ruff/Black, typing, thin views, explicit forms, Decimal and migrations conventions | Partial | Ruff passes; existing code has documented legacy/style gaps and Black/type-check gates are not in quality workflow | Medium | Adopt the convention gates incrementally without unrelated cleanup. |
-| 24.2 | Secrets hygiene and documentation updates for this review | Partial | `.env` is ignored and not tracked; README and report updated. Gitleaks is unavailable locally, so this continuation has no current history-scan result | Low | Run the configured history scan in CI. |
+| 24.2 | Secrets hygiene and documentation updates for this review | Done | `.env` is ignored and not tracked; README/report updated; the reviewed detect-secrets baseline and full current-branch history scan pass. | Low | Keep the baseline audited as files change. |
 | 24.3 | Definition of done: routes, CSRF, branch isolation, UX, transaction, audit, tests and docs | Partial | Some requirements have strong tests; outstanding coverage is itemized above | High | Use this matrix as the release checklist and close every High-risk Partial/Missing row. |
 | 25.1 | Glossary defines domain terms (documentation-only requirement) | Done | README section 25 | Low | Keep terminology aligned with actual domain models. |
 | 26.1 | License, maintainers, support and private security-report contact are set | Missing | README section 26 records these project-owner details as unassigned | Medium | Set license, owner and private vulnerability-reporting contact before public distribution. |
@@ -304,12 +302,12 @@ The detailed review used ASVS Level 2-style checks and the same status values as
 | Default deny, route classification and superuser bypass | Partial | `core/accounts/middleware.py:44-66`; `core/accounts/tests.py` route tests. The classifier covers named application routes but does not prove every framework/admin route; superusers bypass at lines 54–55. | High — classify all routes and test `is_staff` denial plus explicit superuser protections. |
 | POST-only mutations and CSRF, including AJAX | Partial | `ERP/settings.py:71-85`, `static/js/script.js:1-7`, `static/js/popup.js:157-165`; method tests cover selected app routes; explicit CSRF rejection tests absent. | High — enforce CSRF in tests and cover every mutation/AJAX action. |
 | CSP, self-hosted vendors, inline scripts, security headers | Done | `core/common/middleware.py`, `ERP/settings.py`, `package.json` and local `static/vendor/`; inline page scripts moved to `static/js/`; template/CSP regression tests. `style-src` still permits inline styles for legacy attributes. | Resolved for scripts and external assets; migrate inline styles later to remove the remaining style exception. |
-| Password reset, forced change and lockout | Partial | Argon2/Axes are implemented; MFA was removed at operator request. Password reset/forced change remain absent. | Medium — implement the separately planned password flows. |
+| Password reset, forced change and lockout | Partial | Argon2/Axes and production MFA are implemented; password reset/forced change remain absent. | Medium — implement the separately planned password flows. |
 | Idle and absolute session lifetime | Done | Middleware and login signal enforce idle and absolute expiry; controlled-clock tests pass in the full PostgreSQL run. | Low — retain the timeout regressions. |
 | Private media and upload validation | Partial | `core/common/private_media.py` uses internal X-Accel; branch and configuration views use it; Nginx has an internal media location; authorization/download tests remain incomplete. | High — run anonymous, permission and branch-denial tests. |
 | Template escaping and jqGrid cell encoding | Partial | Source regressions scan templates/Python and JavaScript markup sinks; every first-party jqGrid is checked for `autoencode: true`. PostgreSQL stored-payload tests cover branch/member/KYC/product/collection/report examples including grids, popups and exports. The full field-by-field browser matrix remains open. | Medium — complete remaining field-specific browser coverage before claiming exhaustive XSS verification. |
 | Raw SQL usage | Done | Reviewer found no production cursor/raw-SQL execution in `core/` or `ERP/`; cursor use is in tests. | Low — continue bound-parameter review for any future raw SQL. |
-| Secrets in repository history | Partial | `.env` is ignored and not tracked; Gitleaks is unavailable in this local environment, so no current history scan is claimed. | Low — run the configured Gitleaks gate in CI. |
+| Secrets in repository history | Done | `.env` is ignored and not tracked; detect-secrets baseline audit and full current-branch history scan pass. | Low — retain the pinned CI scan. |
 | DEBUG, ALLOWED_HOSTS, SECRET_KEY strength / W009 | Partial | Production-like `check --deploy` with a generated strong key and explicit host passed. Local `.env` check warned W009, DEBUG, HSTS, SSL redirect and secure cookies; no secret value is reproduced here. | Medium — replace the local weak key and run deploy checks using production settings; validate key strength at startup. |
 | Error handling, logging and configuration | Partial | JSON request-ID logs and redaction tests are implemented; generic error pages, current test evidence and external log review remain. | Medium — run redaction tests and validate deployed logs. |
 | Clickjacking, open redirect, brute force and host header | Partial | Security headers and Axes are configured; safe redirect use exists in code, but no complete control test matrix was found. | Medium — add negative tests for hostile `next`, unexpected hosts, and rate limits. |
@@ -322,16 +320,16 @@ The detailed review used ASVS Level 2-style checks and the same status values as
 
 | # | Original gap | Current status | Evidence / remaining action |
 |---|---|---|---|
-| 1 | Hardcoded database credentials and duplicate ORM configuration | Partial | Django PostgreSQL settings read environment variables; `.env` is ignored/not tracked. Gitleaks history scanning is unavailable locally. |
+| 1 | Hardcoded database credentials and duplicate ORM configuration | Done | Django PostgreSQL settings read environment variables; `.env` is ignored/not tracked. detect-secrets reports no unreviewed current-file or branch-history finding. |
 | 2 | Public `/media/` access | Partial | Scoped download views and internal Nginx X-Accel are implemented; add/run download authorization tests. |
-| 3 | `is_staff` bypass | Partial | Superuser-only bypass remains; explicit staff-only denial test remains. MFA was removed at operator request. |
+| 3 | `is_staff` bypass | Partial | Superuser-only bypass remains; explicit staff-only denial test remains. Production MFA is enforced for all users. |
 | 4 | Unclassified route behavior | Partial | Default deny exists; complete framework/admin route classification. |
 | 5 | GET delete/mutation routes | Partial | POST-only tests exist; add explicit CSRF enforcement matrix. |
 | 6 | SQLAlchemy/Alembic alongside Django ORM | Done | Django ORM/migrations are used; no production raw SQL found. |
 | 7 | Brute-force protection | Partial | Axes protects password login; Nginx limits and deployed behavior remain unverified. |
 | 8 | Production settings and deploy check | Partial | Production TLS rejection tests and `check --deploy` pass; a live PostgreSQL TLS handshake remains unverified. |
 | 9 | Password policy/forced change | Partial | Argon2/validators exist; forced change/history/expiry remain absent. |
-| 10 | Committed database files, virtualenv or secrets | Partial | `.env` is untracked and ignored; Gitleaks history scan unavailable locally; no tracked database file was found in the worktree. |
+| 10 | Committed database files, virtualenv or secrets | Done | `.env` is untracked and ignored; no tracked database file was found, and detect-secrets current-file/history scans pass. |
 | 11 | CDN assets, inline scripts and missing CSP | Done | Vendor assets are self-hosted and pinned; inline scripts are absent; CSP policy and regression tests are active. |
 | 12 | Inadequate audit trail (implemented producers) | Done | Append-only audit log and route/job/integration producers; retention and exhaustive event coverage remain. |
 | 13 | Branch soft-delete uniqueness/list behavior | Partial | Soft delete exists; add conditional uniqueness and inactive-code reuse evidence. |
@@ -347,8 +345,8 @@ No Critical security findings were identified.
 ## Medium and Low findings — proposed order
 
 1. **Medium — XSS coverage completeness.** The branch-grid issue and representative stored payload paths are covered; extend to every editable text field/page in browser or equivalent tests.
-2. **Medium — Private-media authorization.** X-Accel routing is implemented; complete anonymous, insufficient-permission and cross-branch download validation.
-3. **Medium — Deployment validation.** systemd/Nginx configuration, Linux release switch and startup smoke tests remain unverified; local `check --deploy` passes.
+2. **Medium — Private-media authorization.** PostgreSQL tests now cover anonymous, insufficient-permission and cross-branch denial plus audited private streams; provider-side bucket ACL and public-listing policy still require live infrastructure validation.
+3. **Medium — Deployment validation.** systemd/Nginx configuration, Linux release switch and startup smoke tests remain unverified; the isolated production-like `check --deploy` passes with MFA enforced.
 4. **Medium — Backup/restore operations.** Run the age-encrypted scratch restore CI test; define backup cadence and point-in-time recovery requirements.
 5. **Medium — Monitoring, access, retention and incident readiness.** These remain operator/go-live requirements documented in the runbook, not configured/verified infrastructure.
 6. **Medium — CSRF, route classification, password reset/forced change and branch/object-level test gaps.** Close the remaining Partial rows in order of data sensitivity.
@@ -357,26 +355,32 @@ No Critical security findings were identified.
 
 ## Validation results
 
-The first PostgreSQL suite results below are historical and predate the
-operator-requested MFA removal. Current post-removal test and quality-check
-results are recorded separately. Hosted CI and operational validation remain
-listed separately where unavailable.
+Historical pre-MFA results are retained below. The latest B1 close-out results
+are current for this branch; hosted infrastructure and operational validation
+remain listed separately where unavailable.
 
 | Check | Result |
 |---|---|
 | PostgreSQL full suite (before MFA removal) | **Historical PASS** — `pytest -q --tb=short --strict-config --strict-markers`: 1,762 passed, 284 subtests passed, zero failures/errors/skips, 255.10s. This does not validate the current code or migration. |
 | Targeted loan opening import | **PASS** — 16 tests and 11 subtests passed in `core/bulk_imports/tests.py`; includes golden schedule/PAR/reconciliation, branch isolation, maker-checker audit, repeat approval and rollback on a late failure. |
 | Targeted stored collection-reason regression | **PASS** — 1 passed; the persisted `<script>`/quote payload is escaped on collection detail and print pages. |
-| MFA removal focused regression | **PARTIAL** — 8 database-independent tests passed (5 tests deselected; 3 subtests passed), including static XSS checks, favicon behavior and TLS setting checks. Direct-login tests and PostgreSQL migration execution were not run. |
-| Current Ruff | **PASS** — Ruff passed for all changed Python files. |
+| MFA removal focused regression (historical) | **PARTIAL at that checkpoint** — 8 database-independent tests passed (5 tests deselected; 3 subtests passed), including static XSS checks, favicon behavior and TLS setting checks. Direct-login tests and PostgreSQL migration execution were not run at that time; see the current full-suite result below. |
+| Current Ruff | **PASS** — `ruff check .` passed. |
 | Current `git diff --check` | **PASS** — no whitespace errors. |
-| Migration state | **PARTIAL** — `makemigrations --check --dry-run` reported `No changes detected`, but its migration-history connection check failed using intentionally supplied placeholder credentials; no PostgreSQL migration was applied. |
-| Full PostgreSQL suite | **NOT RUN** — the earlier 1,762-test result is pre-removal evidence only; current changes need a PostgreSQL run. |
-| Bandit, pip-audit and production-like `check --deploy` | **Historical PASS only** — these results predate MFA removal; not rerun for the current changes. |
+| Ledger migration safety | **PASS** — empty and populated PostgreSQL migration tests, reverse migration checks, financial report/reconciliation snapshots and journal count/total comparisons pass in `core/collections/tests.py`. |
+| Full PostgreSQL suite | **PASS** — `pytest -q --tb=long --color=no --strict-config --strict-markers`: 1,809 passed, 312 subtests passed, zero failures/errors/skips (358.04s). |
+| Stored-XSS matrix | **PASS** — 9 tests passed; the remaining 212 tests were deselected by the focused selector. |
+| Route audit coverage | **PASS** — the audit route-mutation matrix passed 1,436 cases. |
+| UI convention render check (historical) | **Historical PASS with coverage gap** — 7 tests passed; 31 object-dependent or non-HTML routes then required fixtures. Current coverage is documented above: 154 pages rendered, zero needing fixtures. |
+| Playwright smoke | **PASS** — `npm run test:e2e:layout`: 1 browser test passed across the two desktop viewports and navigation checks. |
+| Private storage | **PASS** — 11 focused tests and 2 subtests passed for upload validation, branch/auth controls, audited downloads, local photo/KYC flows and storage configuration. |
+| Current Ruff and Bandit | **PASS** — Ruff passed; Bandit reported no issues in 25,129 scanned lines (ignored local settings excluded). |
+| pip-audit | **PASS** — no known vulnerabilities found. |
+| Production `check --deploy` (historical) | **BLOCKED at that checkpoint** — the fail-closed MFA guard was not configured then. Current isolated production-like check passes, as recorded above. |
 | Ubuntu deployment configuration | **PARTIAL** — `systemd-analyze verify` reported missing host `ExecStart` paths and returned nonzero; Nginx is unavailable, and release/rollback execution and startup smoke tests were not run on Ubuntu. |
 | Encrypted restore CI test | **NOT RUN** — local `age`/`age-keygen` are missing; PostgreSQL client utilities are available, and the scratch-database restore step remains configured in CI with no current hosted execution evidence. |
 | Shell syntax and `git diff --check` | **PASS** — release, rollback, certificate, environment installer, backup and restore scripts passed `bash -n`; `git diff --check` passed after the close-out edits. |
-| Gitleaks | **NOT RUN** — executable is unavailable locally; the workflow gate remains configured. |
+| Gitleaks | **NOT RUN** — executable is unavailable locally; detect-secrets is the pinned current-file and history scanner instead. |
 
 ## Code present but not accurately mapped in the README
 
@@ -388,4 +392,4 @@ listed separately where unavailable.
 
 ## Recommendation
 
-The original High branch-grid stored-XSS issue remains fixed and covered by PostgreSQL regression tests from the prior, pre-removal validation. The current MFA removal has not yet been validated by a PostgreSQL-backed suite or a fresh database migration. This does not constitute overall approval: exhaustive field-by-field/browser XSS coverage, Linux host validation, encrypted restore execution, hosted CI configuration and operational acceptance remain open. No go-live approval is implied.
+The branch-grid stored-XSS issue remains fixed and is included in the current focused XSS matrix and full PostgreSQL run. Production MFA and ledger migrations pass the current regression suite. This does not constitute overall B1 approval: live bucket/IAM, Linux host validation, encrypted restore execution, hosted CI configuration, independent security review and operational acceptance remain open. No go-live approval is implied.

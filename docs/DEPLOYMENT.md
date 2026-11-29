@@ -22,7 +22,7 @@ Configure private S3-compatible storage (Cloudflare R2 or Backblaze B2):
 
 ```text
 S3_ENDPOINT_URL=https://account-id.r2.cloudflarestorage.com
-S3_BUCKET_NAME=private-erp-uploads
+S3_BUCKET_NAME=<private bucket name from your secret manager>
 S3_ACCESS_KEY_ID=<restricted access key>
 S3_SECRET_ACCESS_KEY=<restricted secret>
 S3_REGION=auto
@@ -30,8 +30,12 @@ S3_REGION=auto
 
 The bucket must be private and public URL access must be disabled. No bucket
 credential or customer file belongs in Git. Member, KYC, product and receipt
-downloads remain in the authenticated branch-scoped Django view. Signed URLs
-expire in five minutes or less.
+downloads stream through the authenticated, permission-checked, branch-scoped
+Django view; the application does not return object-storage URLs.
+After configuring a bucket, run `python manage.py verify_storage` to check
+upload, anonymous listing/object access, application-layer download, and
+cleanup. The command prints only PASS/FAIL statuses, never credentials or
+object names.
 
 This runbook deploys the ERP application directly on an Ubuntu 24.04 LTS server.
 It uses systemd, Gunicorn, Nginx, PostgreSQL, Redis and versioned release
@@ -129,6 +133,42 @@ Set `DB_SSL_CA_PATH` to the CA file. The PostgreSQL certificate must contain
 `CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/2`.
 Set a real age public recipient only on the server. Keep its private identity
 in separate, restricted escrow; do not put it in the runtime environment.
+
+Production requires time-based authenticator MFA for **every user**. Set
+`MFA_ENFORCEMENT_MODE=all`, `MFA_ISSUER` to the organization name shown in
+authenticator apps, and `MFA_TOTP_VALID_WINDOW=1` (current 30-second code plus
+one adjacent time step). Production startup fails closed if MFA mode is missing
+or invalid. Users enroll after password authentication; subsequent sessions
+must complete the authenticator challenge. MFA secrets are encrypted using a
+key derived from `DJANGO_SECRET_KEY`; keep that key stable and back it up
+separately. Rotating it requires users to re-enroll their authenticator. There
+is no self-service MFA reset; an authorized operator must follow the controlled
+account recovery procedure before the user can enroll again.
+
+## Secret scanning
+
+Install the pinned scanner, audit the generated baseline, and scan the complete
+current Git history of the branch before review:
+
+```sh
+python -m pip install detect-secrets==1.5.0
+detect-secrets --cores 1 scan --all-files \
+  --exclude-files '(^|/)(\.git|\.venv|\.pytest_cache|\.ruff_cache|node_modules|private_media|staticfiles)(/|$)|(^|/)\.env$|(^|/)ERP/local_settings\.py$|(^|/)\.secrets\.baseline$' \
+  > .secrets.baseline
+detect-secrets audit .secrets.baseline
+python scripts/scan_git_history_secrets.py
+```
+
+Treat every baseline entry as unreviewed until `detect-secrets audit` confirms
+it is a non-secret; remove or rotate any actual credential, then regenerate the
+baseline and rerun the history scan. The history scanner reports detector,
+commit, file and line only, never the detected value.
+
+The current reviewed findings are false positives: synthetic test credentials,
+GitHub Actions secret-variable references without values, a development-only
+settings placeholder, password-related UI labels, and one bundled icon-font
+code point. No live credentials or production bucket identifiers are
+allowlisted.
 
 ## 3. Create database roles and TLS
 
@@ -266,6 +306,26 @@ reviewed commit using the same release command. Keep database changes
 backward-compatible so the previous code can run if rollback is needed. The
 release script applies migrations before switching code and does not reverse a
 database migration during rollback.
+
+Before applying the workspace/ledger migration, run the configured
+`scripts/backup.sh`, retain the encrypted database and private-media archives,
+verify their checksums, and restore both to an isolated scratch database and
+media directory. Confirm the restored ledger, savings/loan reconciliation,
+trial-balance totals, and file hashes before permitting the release migration.
+The migration-safety tests compare trial balance, balance sheet, income
+statement, general-ledger rows, subledger reconciliations, and journal-entry
+totals across a populated legacy-schema migration. This test evidence does not
+replace a verified backup of the deployment database.
+
+Do not run the reverse migration as a rollback after Business ledger data has
+been created; the migration refuses that destructive rollback. Restore or
+perform a reviewed forward correction instead.
+
+The object-storage bucket must deny public access and public listing at the
+provider and IAM-policy layers. The application streams private files through
+authorized Django views and does not return S3 object URLs; grant the runtime
+identity only the object operations required by the application and migration
+command, not bucket listing.
 
 ### One-command code rollback
 

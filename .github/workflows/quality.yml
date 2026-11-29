@@ -44,9 +44,6 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.23.4"
       - name: Install PostgreSQL and test utilities
         run: |
           sudo apt-get update
@@ -86,15 +83,25 @@ jobs:
           DJANGO_SECRET_KEY: ci-only-not-for-production-6d10bbad3a9dcf1c0ae4f0e2b
           DJANGO_DEBUG: "0"
           DJANGO_ALLOWED_HOSTS: localhost
+          DJANGO_CSRF_TRUSTED_ORIGINS: https://localhost
+          SECURE_PROXY_SSL: "1"
           REDIS_URL: redis://localhost:6379/0
           DB_SSLMODE: require
+          MFA_ENFORCEMENT_MODE: all
+          MFA_ISSUER: ERP CI
+          MFA_TOTP_VALID_WINDOW: "1"
+          S3_ENDPOINT_URL: https://storage.invalid
+          S3_BUCKET_NAME: ci-test-only
+          S3_ACCESS_KEY_ID: ci-test-only
+          S3_SECRET_ACCESS_KEY: ci-test-only
+          S3_REGION: test
         run: python manage.py check --deploy
-      - name: Install Gitleaks
+      - name: Install detect-secrets
+        run: python -m pip install detect-secrets==1.5.0
+      - name: Scan current files and full Git history for secrets
         run: |
-          go install github.com/gitleaks/gitleaks/v8@v8.24.2
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Scan repository history for secrets
-        run: gitleaks git --log-opts=--all --redact
+          detect-secrets-hook --baseline .secrets.baseline $(git ls-files)
+          python scripts/scan_git_history_secrets.py
 
   responsive-audit:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| **Status** | MFA was removed at the operator's request. The focused database-independent security tests and Ruff checks pass; PostgreSQL-backed verification of the removal and its migration remains pending. Ubuntu host validation, encrypted restore execution, independent review and operational acceptance also remain pending. See [the conformance report](./docs/conformance-report.md) |
+| **Status** | Production TOTP MFA is enforced for every user and fails closed when misconfigured. B1 approval remains pending external private-bucket/IAM validation and operational acceptance; current local evidence is in [the conformance report](./docs/conformance-report.md) |
 | **Backend** | Python 3.12, Django 6.0.9 |
 | **Database** | PostgreSQL |
 | **Frontend** | Django templates, Bootstrap 5, jQuery, Free jqGrid, Bootstrap Icons |
 | **Theme** | White and dark blue |
-| **Last updated** | 2026-11-02 |
+| **Last updated** | 2026-11-29 |
 
 > Repository hosting, license ownership, maintainers and support contacts must
 > be configured by the project owner before public distribution.
@@ -78,7 +78,7 @@ The goal is to grow this platform into a **complete microfinance ERP**. An MFI r
 | Branch management | Partial | Create, list, search, edit, soft delete, jqGrid listing, hierarchy, branch switcher and explicit user branch grants |
 | Popup (modal) create and edit | Done | Shared AJAX-fragment Bootstrap modal preserves frame denial; PostgreSQL tests cover fragments, login/permission checks and the save envelope |
 | Success and error toasts (top middle, 5 seconds) | Implemented | Shared Django message partial and notification script; verify in browser before production |
-| Security hardening | Partial | Argon2/Axes, absolute session expiry, PostgreSQL TLS enforcement, private-media X-Accel handling and XSS audit checks are implemented. MFA was removed at the operator's request; host deployment, backup/restore and operational acceptance remain pending. See [the conformance report](./docs/conformance-report.md) |
+| Security hardening | Partial | Argon2/Axes, enforced production TOTP MFA, absolute session expiry, PostgreSQL TLS enforcement, private-media X-Accel handling and XSS audit checks are implemented. Host deployment, backup/restore and operational acceptance remain pending. See [the conformance report](./docs/conformance-report.md) |
 | Organization hierarchy (head office, region, area, branch) | Partial | Hierarchy, branch scoping and organization screens exist; full isolation coverage and controls remain |
 | Members | Partial | Member profiles, branch-prefixed codes, status history, photo/KYC handling, verification and scoped downloads |
 | Savings | Partial | Product management, status controls and account term snapshots are PostgreSQL-verified; broader savings scope remains in progress; see [section 7.4](#74-savings) |
@@ -245,7 +245,7 @@ Roles are fully configurable. The table shows the **suggested default roles** th
 | Password hashing | Argon2 via `argon2-cffi` | Implemented |
 | Brute-force protection | `django-axes` | Configured; enforcement tests remain |
 | Content Security Policy | Same-origin CSP middleware | Implemented; inline scripts and external asset origins are blocked |
-| Multi-factor authentication | Not included | MFA enrollment, verification, reset flows and stored enrollment data were removed at the operator's request |
+| Multi-factor authentication | TOTP authenticator | Enrollment and verification required for every production user; production startup fails closed unless `MFA_ENFORCEMENT_MODE=all` |
 | Static files | Nginx | Deployment artifact added; deployment not validated |
 | Application server | Gunicorn behind Nginx (TLS) | Deployment artifacts added; deployment not validated |
 | Background jobs | Celery with Redis | Worker/beat topology added; task migration and production operation remain partial |
@@ -253,8 +253,8 @@ Roles are fully configurable. The table shows the **suggested default roles** th
 | Excel export/import | `openpyxl` | Implemented |
 | PDF export | WeasyPrint or ReportLab | Implemented for registered reports |
 | Image handling | Pillow (validate and re-encode member photos) | Implemented for tested upload paths |
-| Testing | `pytest`, `pytest-django`, `factory_boy`, Playwright for end-to-end | PostgreSQL pytest suite: 1,759 passed, 284 subtests passed; Playwright is absent |
-| Quality and security tooling | `ruff`, `black`, `bandit`, `pip-audit`, optional `mypy` | Ruff, Bandit, pip-audit and `check --deploy` pass locally; Gitleaks is configured in CI; see the conformance report |
+| Testing | `pytest`, `pytest-django`, `factory_boy`, Playwright for end-to-end | See the current run-by-run results in the conformance report; the UI convention check covers all page routes and explicit non-page behavior |
+| Quality and security tooling | `ruff`, `black`, `bandit`, `pip-audit`, detect-secrets, optional `mypy` | See the current conformance report for command output; production `check --deploy` is tested with a production-like environment |
 | Logging and monitoring | Structured JSON logs with request ID and redaction | Implemented; monitoring/alerting remains open |
 | CI/CD | GitHub Actions | PostgreSQL, scans, deploy check, encrypted restore test and approval-gated Linux test deployment configured; hosted execution pending |
 
@@ -384,7 +384,7 @@ Each module lists its features, key rules, and main screens. All create and edit
 
 ### 7.1 Authentication
 
-**Status:** Partial. Implemented: login, logout, user create, list, edit and delete, role assignment, role create/edit/list, route-based permission checks, Argon2 hashing, password validators, Axes lockout configuration, and idle and absolute session expiry. MFA is not included by operator request. Missing or planned: password change/reset, forced change on first login/admin reset, password history/expiry, generic login errors, role delete and a complete action-column permission matrix.
+**Status:** Partial. Implemented: login, logout, user create, list, edit and delete, role assignment, role create/edit/list, route-based permission checks, Argon2 hashing, password validators, Axes lockout configuration, idle and absolute session expiry, and production TOTP enrollment/challenge for every user. Missing or planned: password change/reset, forced change on first login/admin reset, password history/expiry, generic login errors, role delete and a complete action-column permission matrix.
 
 **Features**
 
@@ -1114,7 +1114,7 @@ reports_loans_export         audit_log_list              accounts_role_edit
 | Logout | Flush the server-side session, then redirect to login | Implemented |
 | Password reset | Django token flow, short token lifetime (1 hour), same response whether or not the account exists | Planned |
 | Deactivated users | `is_active = False` blocks login and ends existing sessions | Planned |
-| Privileged accounts | MFA is not included by operator request | Removed; stored TOTP devices and recovery codes are deleted by migration |
+| Privileged accounts | TOTP MFA for every production user | Implemented; encrypted TOTP device secrets and replay-counter checks |
 
 ### 11.6 Production settings baseline
 
@@ -1126,8 +1126,10 @@ exists while `DJANGO_ENV=production`, settings loading fails closed. Tests set
 overrides. Production startup and `check --deploy` also reject insecure
 cookies, HTTP redirects/HSTS/origins, non-TLS PostgreSQL, console email,
 eager Celery, wildcard hosts, disabled lockout, and missing MFA enforcement.
-The current application has no MFA enforcement, so production startup remains
-blocked until that separate security capability is implemented and approved.
+Set `MFA_ENFORCEMENT_MODE=all`, `MFA_ISSUER`, and
+`MFA_TOTP_VALID_WINDOW` as documented in [the deployment runbook](./docs/DEPLOYMENT.md);
+the production-like `check --deploy` regression verifies the fail-closed
+configuration without real credentials.
 
 ```python
 # ERP/settings/prod.py (illustrative)
@@ -2289,14 +2291,29 @@ The checked-in [systemd units](./deploy/systemd/), [Nginx site](./deploy/nginx.c
 | Role-specific daily workflow guide | Done | [`docs/USER_GUIDE.md`](./docs/USER_GUIDE.md) |
 | Staff UAT scenarios and acceptance checklist | Done | [`docs/UAT_PLAN.md`](./docs/UAT_PLAN.md) |
 | Spreadsheet/legacy migration, reconciliation, cut-over and rollback guide | Done | [`docs/DATA_MIGRATION.md`](./docs/DATA_MIGRATION.md) |
-| PostgreSQL and local quality/security checks | Partial | Latest full PostgreSQL run: 1,748 tests and 298 subtests passed with zero skips/errors; Django `check` and `makemigrations --check --dry-run` pass. Ruff passes the changed Python files except the pre-existing `pdb.set_trace()` in `core/savings/services.py`; production checks correctly fail closed while this checkout has local settings and MFA enforcement is unavailable. Bandit, pip-audit, Gitleaks and hosted checks were not rerun for this change. |
-| Development-only settings isolation and production guard | Partial | Loader and per-setting guard tests pass; the real ignored file loads only in local mode, is ignored and untracked, and production rejects its presence. Production remains blocked because this codebase has no MFA enforcement. |
-| Gitleaks history scan | Partial | Gitleaks is not installed locally; the workflow gate is configured, but no hosted run is evidenced |
+| PostgreSQL and local quality/security checks | Done | The full suite, XSS matrix, audit route matrix, UI route coverage, Playwright smoke, Ruff, Bandit and pip-audit results are recorded below. |
+| Development-only settings isolation and production guard | Done | Production rejects the ignored local override; production TOTP MFA is required for all users and the isolated `check --deploy` test passes without warnings. |
+| Secret scanning | Done | An audited detect-secrets baseline and full current-branch history scan are recorded below; the CI workflow uses the same pinned scanner. |
 | Ubuntu host and encrypted backup/restore validation | Partial | Requires a provisioned host, encryption tooling/keys and an observed restore; see [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) |
 | Hosted CI and approval-gated test deployment | Partial | Workflow exists; GitHub Environment reviewers, runner and hosted run evidence are external |
 | Independent security review | Not done | Requires an independent reviewer and remediation of any findings |
 | Jurisdiction-specific regulatory configuration | Not done | Requires approval from the institution's regulatory/accounting owner |
 | Staff UAT, training and cut-over sign-off | Partial | Scenarios are documented in [`docs/UAT_PLAN.md`](./docs/UAT_PLAN.md); real staff execution and approval remain |
+
+**B1 close-out verification — `feature/business-module`:**
+
+| Area | Status | Evidence |
+|---|---|---|
+| Full PostgreSQL suite | Done | `pytest -vv --tb=long --color=no --strict-config --strict-markers`: 1,824 passed, 312 subtests passed, zero failures, errors or skips (229.25s). |
+| Stored-XSS matrix | Done | Nine focused cases passed, including template/JS sink checks, member, loan and savings views, collection print/detail, and report exports. |
+| UI conventions and route audit | Done | UI tests: 8 passed; 154 page routes rendered and 0 routes need fixtures. Audit mutation matrix: 1,444 passed. |
+| Playwright smoke | Done | `test:e2e:layout`: 1 browser test passed at 1366×768 and 1920×1080; Chromium responsive smoke visited 86 HTML routes across phone/tablet/desktop with 0 failures. |
+| Ledger migration and database permissions | Done | Empty/up/down and populated migration tests preserve report, reconciliation, journal-count and total snapshots; explicit-ledger call-site and both-ledger runtime immutability tests pass. |
+| Storage application tests | Done | Upload validation, branch-scoped 404/403, audited local photo/KYC downloads, copy-command dry-run/idempotence/failure reporting, and `verify_storage` fake-client tests pass. No signed/public URL is issued; downloads stream through the authenticated view. |
+| Live bucket/IAM verification | Partial | `verify_storage` is implemented and tested with fakes but has not been run against a provisioned bucket. |
+| MFA and production deploy check | Done | `ProductionDeployCheckTests.test_check_deploy_passes_with_production_mfa_environment` passes with `MFA_ENFORCEMENT_MODE=all` and asserts zero warnings. |
+| Dependency, code and secret scans | Done | Ruff and Bandit report no findings; pip-audit reports no known vulnerabilities; detect-secrets current-file and branch-history scans pass with 47 reviewed false positives and no unreviewed findings. |
+| B1 approval | Partial | All local verification gates pass. Approval remains pending, and live bucket/IAM validation is external. B2 has not started. |
 
 **Remaining work is grouped in** [`docs/conformance-report.md`](./docs/conformance-report.md):
 hosted CI and host/staging validation, encrypted restore execution, independent
@@ -2337,8 +2354,8 @@ Targets are **suggested starting points**; confirm them with load tests and with
 | **5. Loans** | Products, applications, eligibility, approvals, disbursement, schedules, repayments, penalties, rescheduling, settlement, write-off, recovery, PAR, statements, classification | Done — requested Phase 5 scope verified on PostgreSQL; see [section 7.5](#75-loans) |
 | **6. Collections** | Sheet generation, collection entry, cash reconciliation, atomic posting, collector performance, reports and maker-checker sheet reversal | Done — reversal and collection workflow tests pass on PostgreSQL |
 | **7. Reporting and control** | All report groups with Excel and PDF export, dashboards, day-end closing, notifications, bulk import, compliance reports, settings and audit screens | Done — reports, dashboards, day-end controls, notifications, bulk imports, compliance reports, settings, audit screens and request/job/integration audit producers are implemented and covered by PostgreSQL tests |
-| **8. Hardening and go-live** | Conformance audit, security fixes, independent penetration test, load testing, user acceptance testing, data migration, training and production rollout | In progress — PostgreSQL security suite and local quality gates pass; exhaustive XSS coverage, Linux deployment/backup runtime validation and go-live activities remain |
-| **B1. Business foundation** | Workspaces, ledger separation, private object storage, Business role definitions and Business settings | Partial — foundation code and migrations added; final PostgreSQL migration/test verification pending |
+| **8. Hardening and go-live** | Conformance audit, security fixes, independent penetration test, load testing, user acceptance testing, data migration, training and production rollout | In progress — PostgreSQL security suite, exhaustive stored-XSS coverage and local quality gates pass; Linux deployment/backup runtime validation and go-live activities remain |
+| **B1. Business foundation** | Workspaces, ledger separation, private object storage, Business role definitions and Business settings | Partial — full PostgreSQL suite, empty/populated/reversible ledger migration checks, financial snapshots, explicit-ledger checks, storage tests and runtime-role restrictions pass; live bucket/IAM validation remains external and B1 approval is pending |
 | **B2. Products and inventory** | Categories, units, products, stock ledger and weighted-average valuation | Planned |
 | **B3. Purchases and suppliers** | Purchase receipts, supplier payments, returns and price history | Planned |
 | **B4. Sales and customers** | Customers, fast sales, payments, returns, invoices and customer due | Planned |
