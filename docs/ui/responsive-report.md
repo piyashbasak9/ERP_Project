@@ -1,7 +1,7 @@
 # Responsive UI Audit
 
-HTML pages audited: **86** across **1** browser(s) and **3** viewport(s).
-Finding count: **0**. Registry routes not audited as HTML pages: **225**.
+HTML pages audited: **93** across **3** browser(s) and **12** viewport(s).
+Finding count: **0**. Registry routes not audited as HTML pages: **251**.
 
 | Check category | Failures after |
 |---|---:|
@@ -243,3 +243,29 @@ These routes are API endpoints, reject GET, do not resolve with the sample URL, 
 | `/imports/confirm/1/` | HTTP 405 (text/html; charset=utf-8) |
 | `/imports/approve/1/` | HTTP 405 (text/html; charset=utf-8) |
 | `/imports/template/sample/` | HTTP 404 (text/html; charset=utf-8) |
+| `/business/categories/data/` | HTTP 200 (application/json) |
+| `/business/categories/add/` | Popup form fragment; rendered in its shared modal host |
+| `/business/categories/1/edit/` | Popup form fragment; rendered in its shared modal host |
+| `/business/categories/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/units/data/` | HTTP 200 (application/json) |
+| `/business/units/add/` | Popup form fragment; rendered in its shared modal host |
+| `/business/units/1/edit/` | Popup form fragment; rendered in its shared modal host |
+| `/business/units/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/products/data/` | HTTP 200 (application/json) |
+| `/business/products/add/` | Popup form fragment; rendered in its shared modal host |
+| `/business/products/1/edit/` | Popup form fragment; rendered in its shared modal host |
+| `/business/products/1/?branch=2` | Sample URL does not resolve |
+| `/business/products/1/image/` | HTTP 404 (text/html; charset=utf-8) |
+| `/business/products/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/stock/data/` | HTTP 200 (application/json) |
+| `/business/stock/movements/data/` | HTTP 200 (application/json) |
+| `/business/stock/movements/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/stock/opening/` | Popup form fragment; rendered in its shared modal host |
+| `/business/stock/adjustments/data/` | HTTP 200 (application/json) |
+| `/business/stock/adjustments/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/stock/adjustments/add/` | Popup form fragment; rendered in its shared modal host |
+| `/business/stock/adjustments/1/approve/` | HTTP 405 (text/html; charset=utf-8) |
+| `/business/stock/adjustments/1/reject/` | HTTP 405 (text/html; charset=utf-8) |
+| `/business/stock/low/data/` | HTTP 200 (application/json) |
+| `/business/stock/low/export/` | HTTP 200 (text/csv; charset=utf-8) |
+| `/business/stock/export/` | HTTP 200 (text/csv; charset=utf-8) |

@@ -15,6 +15,7 @@ from django.utils import timezone
 from core.accounting.models import Account, SystemAccountMapping
 from core.accounts.permission_utils import get_all_urls
 from core.branch.models import Branch
+from core.business.models import Product, ProductCategory, UnitOfMeasure
 from core.common.ui_registry import get_ui_route_registry
 
 
@@ -33,7 +34,6 @@ def example_path(route):
     )
 
 
-
 class ResponsiveAuditTests(StaticLiveServerTestCase):
     def setUp(self):
         branch = Branch.unscoped.create(
@@ -41,6 +41,7 @@ class ResponsiveAuditTests(StaticLiveServerTestCase):
             code="RESP",
             business_date=timezone.localdate(),
         )
+        self.branch = branch
         cash = Account.objects.create(
             code="RESP-CASH",
             name="Responsive audit cash",
@@ -61,6 +62,17 @@ class ResponsiveAuditTests(StaticLiveServerTestCase):
             password="Responsive-audit-only-password-123!",
             branch=branch,
         )
+        category = ProductCategory.objects.create(name="Responsive Audit Category")
+        unit = UnitOfMeasure.objects.create(
+            name="Responsive Audit Unit",
+            abbreviation="RAU",
+        )
+        self.business_product = Product.objects.create(
+            code="RESP-BUS-001",
+            name="Responsive audit product",
+            category=category,
+            unit=unit,
+        )
 
     def test_registered_routes_across_responsive_matrix(self):
         client = self.client_class()
@@ -73,68 +85,88 @@ class ResponsiveAuditTests(StaticLiveServerTestCase):
         for route in get_all_urls():
             path = "/" + example_path(route["url"]).lstrip("/")
             route_name = route["route_name"]
+            if route_name == "business_products_detail":
+                path = (
+                    f"/business/products/{self.business_product.pk}/"
+                    f"?branch={self.branch.pk}"
+                )
             ui_route = ui_routes.get(route_name)
             if ui_route and ui_route["type"] == "popup_form_fragment":
-                unavailable_routes.append({
-                    "route": path,
-                    "reason": "Popup form fragment; rendered in its shared modal host",
-                })
+                unavailable_routes.append(
+                    {
+                        "route": path,
+                        "reason": "Popup form fragment; rendered in its shared modal host",
+                    }
+                )
                 continue
             if route_name.startswith("API"):
-                unavailable_routes.append({
-                    "route": path,
-                    "reason": "API endpoint, not a page",
-                })
+                unavailable_routes.append(
+                    {
+                        "route": path,
+                        "reason": "API endpoint, not a page",
+                    }
+                )
                 continue
             try:
                 callback = resolve(path).func
             except Resolver404:
-                unavailable_routes.append({
-                    "route": path,
-                    "reason": "Sample URL does not resolve",
-                })
+                unavailable_routes.append(
+                    {
+                        "route": path,
+                        "reason": "Sample URL does not resolve",
+                    }
+                )
                 continue
             if not allows_get(callback):
-                unavailable_routes.append({
-                    "route": path,
-                    "reason": "GET is not an allowed method",
-                })
+                unavailable_routes.append(
+                    {
+                        "route": path,
+                        "reason": "GET is not an allowed method",
+                    }
+                )
                 continue
             response = client.get(path, follow=True)
             content_type = response.headers.get("Content-Type", "")
             if response.status_code == 200 and content_type.startswith("text/html"):
                 paths.append(path)
             else:
-                unavailable_routes.append({
-                    "route": path,
-                    "reason": f"HTTP {response.status_code} ({content_type or 'no content type'})",
-                })
+                unavailable_routes.append(
+                    {
+                        "route": path,
+                        "reason": f"HTTP {response.status_code} ({content_type or 'no content type'})",
+                    }
+                )
                 if response.status_code >= 500:
                     server_errors.append(f"{path}: HTTP {response.status_code}")
         dashboard_response = client.get("/", follow=True)
-        if (
-            dashboard_response.status_code == 200
-            and dashboard_response.headers.get("Content-Type", "").startswith("text/html")
-        ):
+        if dashboard_response.status_code == 200 and dashboard_response.headers.get(
+            "Content-Type", ""
+        ).startswith("text/html"):
             paths.append("/")
         else:
-            unavailable_routes.append({
-                "route": "/",
-                "reason": (
-                    f"Dashboard HTTP {dashboard_response.status_code} "
-                    f"({dashboard_response.headers.get('Content-Type', 'no content type')})"
-                ),
-            })
+            unavailable_routes.append(
+                {
+                    "route": "/",
+                    "reason": (
+                        f"Dashboard HTTP {dashboard_response.status_code} "
+                        f"({dashboard_response.headers.get('Content-Type', 'no content type')})"
+                    ),
+                }
+            )
         paths = sorted(set(paths))
-        self.assertEqual(server_errors, [], f"UI routes returned server errors: {server_errors}")
+        self.assertEqual(
+            server_errors, [], f"UI routes returned server errors: {server_errors}"
+        )
         selected_paths = os.environ.get("ERP_RESPONSIVE_PATHS")
         if selected_paths:
             requested_paths = set(json.loads(selected_paths))
             paths = [path for path in paths if path in requested_paths]
-        results_dir = Path(os.environ.get(
-            "ERP_RESPONSIVE_RESULTS_DIR",
-            Path.cwd() / "test-results",
-        ))
+        results_dir = Path(
+            os.environ.get(
+                "ERP_RESPONSIVE_RESULTS_DIR",
+                Path.cwd() / "test-results",
+            )
+        )
         results_dir.mkdir(parents=True, exist_ok=True)
         output_path = results_dir / "responsive-audit.json"
         environment = os.environ.copy()
@@ -147,17 +179,19 @@ class ResponsiveAuditTests(StaticLiveServerTestCase):
             "GIO_MODULE_DIR",
         ):
             environment.pop(variable, None)
-        environment.update({
-            "ERP_E2E_BASE_URL": self.live_server_url,
-            "ERP_E2E_COOKIE_NAME": settings.SESSION_COOKIE_NAME,
-            "ERP_E2E_SESSION_COOKIE": client.cookies[
-                settings.SESSION_COOKIE_NAME
-            ].value,
-            "ERP_E2E_PATHS": json.dumps(paths),
-            "ERP_RESPONSIVE_UNAVAILABLE_ROUTES": json.dumps(unavailable_routes),
-            "ERP_RESPONSIVE_RESULTS_FILE": str(output_path),
-            "ERP_RESPONSIVE_SCREENSHOT_DIR": str(results_dir / "screenshots"),
-        })
+        environment.update(
+            {
+                "ERP_E2E_BASE_URL": self.live_server_url,
+                "ERP_E2E_COOKIE_NAME": settings.SESSION_COOKIE_NAME,
+                "ERP_E2E_SESSION_COOKIE": client.cookies[
+                    settings.SESSION_COOKIE_NAME
+                ].value,
+                "ERP_E2E_PATHS": json.dumps(paths),
+                "ERP_RESPONSIVE_UNAVAILABLE_ROUTES": json.dumps(unavailable_routes),
+                "ERP_RESPONSIVE_RESULTS_FILE": str(output_path),
+                "ERP_RESPONSIVE_SCREENSHOT_DIR": str(results_dir / "screenshots"),
+            }
+        )
         result = subprocess.run(
             ["node", str(Path.cwd() / "e2e" / "responsive_audit_browser.cjs")],
             check=False,
@@ -178,8 +212,7 @@ class ResponsiveAuditTests(StaticLiveServerTestCase):
         write_responsive_report(report_path, audit_results)
         if result.returncode:
             self.fail(
-                f"Responsive Playwright audit failed:\n"
-                f"{result.stdout}\n{result.stderr}"
+                f"Responsive Playwright audit failed:\n{result.stdout}\n{result.stderr}"
             )
         if os.environ.get("ERP_RESPONSIVE_STRICT", "1") == "1":
             self.assertFalse(
@@ -215,9 +248,9 @@ def write_responsive_report(path, results):
     for failure in results["failures"]:
         category_counts[finding_category(failure["finding"])] += 1
         key = (failure["route"], failure["viewport"], failure["browser"])
-        grouped_failures.setdefault(key, Counter())[finding_category(
-            failure["finding"]
-        )] += 1
+        grouped_failures.setdefault(key, Counter())[
+            finding_category(failure["finding"])
+        ] += 1
     lines = [
         "# Responsive UI Audit",
         "",
@@ -236,44 +269,46 @@ def write_responsive_report(path, results):
     ]
     for category, count in sorted(category_counts.items()):
         lines.append(f"| {category} | {count} |")
-    lines.extend([
-        "",
-        (
-            "No directly comparable before-run was retained: the earlier audit "
-            "used a different detector and treated popup fragments as standalone "
-            "pages. Current results use the same detector across the listed pages, "
-            "browsers and viewports."
-        ),
-    ])
-    lines.extend([
-        "",
-        "| Page | Viewport | Browser | Finding |",
-        "|---|---:|---|---|",
-    ])
+    lines.extend(
+        [
+            "",
+            (
+                "No directly comparable before-run was retained: the earlier audit "
+                "used a different detector and treated popup fragments as standalone "
+                "pages. Current results use the same detector across the listed pages, "
+                "browsers and viewports."
+            ),
+        ]
+    )
+    lines.extend(
+        [
+            "",
+            "| Page | Viewport | Browser | Finding |",
+            "|---|---:|---|---|",
+        ]
+    )
     for (route, viewport, browser), findings in sorted(grouped_failures.items()):
         summary = "; ".join(
-            f"{category}: {count}"
-            for category, count in sorted(findings.items())
+            f"{category}: {count}" for category, count in sorted(findings.items())
         )
-        lines.append(
-            f"| `{route}` | {viewport} | {browser} | "
-            f"{summary} |"
-        )
+        lines.append(f"| `{route}` | {viewport} | {browser} | {summary} |")
     if not grouped_failures:
         lines.append("| — | — | — | No failures detected. |")
     if results.get("unavailable_routes"):
-        lines.extend([
-            "",
-            "## Registry routes excluded from visual checks",
-            "",
-            (
-                "These routes are API endpoints, reject GET, do not resolve with "
-                "the sample URL, or did not return an HTML 200 response during preflight."
-            ),
-            "",
-            "| Route | Reason |",
-            "|---|---|",
-        ])
+        lines.extend(
+            [
+                "",
+                "## Registry routes excluded from visual checks",
+                "",
+                (
+                    "These routes are API endpoints, reject GET, do not resolve with "
+                    "the sample URL, or did not return an HTML 200 response during preflight."
+                ),
+                "",
+                "| Route | Reason |",
+                "|---|---|",
+            ]
+        )
         for route in results["unavailable_routes"]:
             lines.append(f"| `{route['route']}` | {route['reason']} |")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -303,6 +338,10 @@ def finding_category(finding):
         "shared navbar height": "shared navbar sizing",
     }
     return next(
-        (category for prefix, category in categories.items() if finding.startswith(prefix)),
+        (
+            category
+            for prefix, category in categories.items()
+            if finding.startswith(prefix)
+        ),
         "other",
     )
