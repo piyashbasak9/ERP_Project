@@ -1,7 +1,7 @@
 # Phase 8 Conformance and Security Review
 
 **Review date:** 2026-11-29
-**Scope:** B1 close-out on `feature/business-module`; no B2 work.
+**Scope:** B1 close-out and B2 (products and inventory) on `feature/business-module`.
 **Method:** Full PostgreSQL pytest suite, focused XSS, route-audit and UI checks, Playwright smoke tests, Ruff, Bandit, pip-audit and detect-secrets. Status is `Done` only where the relevant implementation and test evidence pass; external bucket/IAM, hosted CI and host operations remain separate.
 
 ## Current B1 verification
@@ -17,7 +17,24 @@
 | Storage controls | Partial | Upload validation, branch-scoped access/auditing, local photo/KYC flows, copy-command behavior, environment validation and fake-client `verify_storage` tests pass. No signed/public URL is issued; downloads stream through the authenticated view. A live bucket/IAM check remains unrun. |
 | Production MFA and deploy check | Done | Production requires `MFA_ENFORCEMENT_MODE=all`; `ProductionDeployCheckTests.test_check_deploy_passes_with_production_mfa_environment` passes and asserts zero warnings. A direct check in this working tree is correctly blocked by the ignored local settings file; the isolated production-like test excludes it. |
 | Dependency, code and secret scans | Done | Ruff/Bandit pass; pip-audit reports no known vulnerabilities. The detect-secrets baseline contains 47 reviewed false positives (46 keyword, one bundled-font code point); current-file and full branch-history scans report no unreviewed finding. |
-| B1 approval | Partial | Local verification gates pass. Approval remains pending until external bucket/IAM validation; B2 has not started. |
+| B1 approval | Partial | Local verification gates pass. Approval remains pending until external bucket/IAM validation. |
+
+## B2 verification (products and inventory)
+
+| Request | Status | Evidence |
+|---|---|---|
+| Categories, units, products, images | Done | `core/business/models.py`, `ProductImageTests` (validation, re-encoding, random names, private branch-scoped streaming). |
+| Append-only stock ledger and stock levels | Done | Model guards, `StockServiceTests.test_stock_rows_cannot_be_changed_outside_stock_service`, runtime-role immutability test. |
+| Weighted average, returns, negative stock | Done | Golden example, return-at-original-cost and negative-stock tests. |
+| Opening, adjustments, damage with maker-checker and audit | Done | `test_above_limit_change_requires_different_checker_and_posts_business_journal`, `BusinessRouteTests.test_product_creation_and_stock_change_are_audited`. |
+| Business-ledger-only postings | Done | `test_opening_stock_posts_only_to_business_ledger` (balanced journals; Microfinance trial balance unchanged). |
+| Concurrency and idempotency | Done | `StockConcurrencyTests`, idempotent-key tests. |
+| Stock equals movements; `reconcile_stock` | Done | Randomized invariant test, reconcile command and drift-detection tests. |
+| Pages, permissions, export/print | Done | `BusinessRouteTests` (403/404/405, CSV export, escaping); UI convention test. |
+| Imports (products, opening stock) | Done | `core.bulk_imports.tests` opening-stock import and product import cases. |
+| Full suite | Done | `pytest`: 1,981 passed, 314 subtests, zero failures/errors/skips. |
+| Playwright smoke | Done | Layout test passed; responsive audit visited 93 routes across 12 viewports, 0 failures. |
+| Live bucket/IAM verification | Partial | Unchanged from B1; `verify_storage` is run by the owner. |
 
 The older conformance matrices and run records below are historical snapshots;
 the table above is the current B1 close-out evidence.

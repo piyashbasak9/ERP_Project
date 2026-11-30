@@ -85,7 +85,7 @@ The goal is to grow this platform into a **complete microfinance ERP**. An MFI r
 | Loans | Done | Requested Phase 5 workflows and reports pass the full PostgreSQL suite; see [section 7.5](#75-loans) |
 | Collections | Done | Collection workflows, reports, exports, permissions, branch isolation, runtime immutability and maker-checker sheet reversal pass PostgreSQL tests |
 | Accounting | Partial | Chart of accounts, fiscal periods, typed system mappings, balanced journals, approval, posting/reversal, account reconciliation and trial balance |
-| Workspaces and ledger separation | Partial (B1) | Microfinance and Business workspaces, remembered switcher, route/workspace registry, separate Microfinance/Business ledgers, Business chart template and settings shell are implemented; Business operating modules B2-B6 are planned |
+| Workspaces and ledger separation | Partial (B1) | Microfinance and Business workspaces, remembered switcher, route/workspace registry, separate Microfinance/Business ledgers, Business chart template and settings shell are implemented; Business operating modules B3-B6 are planned |
 | Reports | Implemented for the listed catalog | 36 registered reports share branch-aware filters, jqGrid, totals, audited Excel/PDF exports and a permission-filtered index |
 | Audit and compliance | Partial | Permissioned logs, record trails, system events, activity dashboard, compliance reports, ORM immutability and a PostgreSQL append-only trigger; job/integration producers exist, while exhaustive event coverage and retention remain |
 | Settings module | Partial | Permissioned system, organization, user-preference and business-rule screens; settings are read from PostgreSQL, while translation catalogs remain incomplete |
@@ -98,7 +98,7 @@ The goal is to grow this platform into a **complete microfinance ERP**. An MFI r
 | Ledger separation | Partial (B1) | Microfinance ledger migration, Business chart template, ledger-aware accounts/fiscal periods/journals/reconciliations and filtered trial balances |
 | Business settings | Partial (B1) | Currency, tax rates, invoice prefix/number, negative stock, price floor and expense approval limit are auditable settings |
 | Business roles | Implemented as definitions | Owner, Manager, Sales, Store Keeper, Accountant and Viewer are seeded; no user receives one automatically |
-| Products and inventory | Planned | B2 |
+| Products and inventory | Done (B2) | Categories, units, products with private branch-scoped images, append-only stock ledger, weighted-average cost, maker-checker adjustments, Business-ledger postings, imports and `reconcile_stock`; see ADR 0001 addendum |
 | Purchases and suppliers | Planned | B3 |
 | Sales and customers | Planned | B4 |
 | Expenses, cash and bank | Planned | B5 |
@@ -2313,7 +2313,22 @@ The checked-in [systemd units](./deploy/systemd/), [Nginx site](./deploy/nginx.c
 | Live bucket/IAM verification | Partial | `verify_storage` is implemented and tested with fakes but has not been run against a provisioned bucket. |
 | MFA and production deploy check | Done | `ProductionDeployCheckTests.test_check_deploy_passes_with_production_mfa_environment` passes with `MFA_ENFORCEMENT_MODE=all` and asserts zero warnings. |
 | Dependency, code and secret scans | Done | Ruff and Bandit report no findings; pip-audit reports no known vulnerabilities; detect-secrets current-file and branch-history scans pass with 47 reviewed false positives and no unreviewed findings. |
-| B1 approval | Partial | All local verification gates pass. Approval remains pending, and live bucket/IAM validation is external. B2 has not started. |
+| B1 approval | Partial | All local verification gates pass. Approval remains pending, and live bucket/IAM validation is external. |
+
+**B2 verification — `feature/business-module`:**
+
+| Area | Status | Evidence |
+|---|---|---|
+| Full PostgreSQL suite | Done | `pytest -q --strict-config --strict-markers`: 1,981 passed, 314 subtests passed, zero failures, errors or skips (353.62s). |
+| Stock service tests | Done | `core.business.tests.StockServiceTests` cover the golden example (stock 15, value 1,650.00, COGS 550.00), idempotent repeats, return at original cost, negative-stock setting, maker-checker, randomized stock-equals-movements invariant, Business-only journals and `reconcile_stock`. |
+| Concurrency | Done | `StockConcurrencyTests.test_two_simultaneous_sales_of_the_last_unit_only_one_succeeds`. |
+| Routes, branch scope, audit | Done | `BusinessRouteTests`: registry workspace/type, 403 without permission, 404 for forged branches, 405 on GET for state routes, escaped output, CSV export, audited changes. |
+| Runtime-role immutability | Done | `StockMovementDatabaseImmutabilityTests`; `database/savings_runtime_role.sql` revokes `UPDATE`/`DELETE` on `business_stock_movements`. |
+| Product images | Done | `ProductImageTests`: signature check, re-encoding, random names, size limit, permission-checked branch-scoped streaming with audit. |
+| Imports | Done | Products and opening-stock imports in `core/bulk_imports` with validation, dry run, error report and maker-checker (`core.bulk_imports.tests`). |
+| UI convention, XSS, audit coverage | Done | `core.common` UI convention test visited 170 page routes, 0 needing fixtures; the full suite includes the XSS matrix and audit mutation matrix. |
+| Playwright smoke | Done | `e2e.playwright_layout` and `e2e.responsive_audit`: 93 routes across 12 viewports, 0 failures. |
+| Role permission builder | Done | Role create/edit pages group routes by workspace and module with select-all, search and counts; `RolePermissionBuilderTests` pass. |
 
 **Remaining work is grouped in** [`docs/conformance-report.md`](./docs/conformance-report.md):
 hosted CI and host/staging validation, encrypted restore execution, independent
@@ -2356,7 +2371,7 @@ Targets are **suggested starting points**; confirm them with load tests and with
 | **7. Reporting and control** | All report groups with Excel and PDF export, dashboards, day-end closing, notifications, bulk import, compliance reports, settings and audit screens | Done — reports, dashboards, day-end controls, notifications, bulk imports, compliance reports, settings, audit screens and request/job/integration audit producers are implemented and covered by PostgreSQL tests |
 | **8. Hardening and go-live** | Conformance audit, security fixes, independent penetration test, load testing, user acceptance testing, data migration, training and production rollout | In progress — PostgreSQL security suite, exhaustive stored-XSS coverage and local quality gates pass; Linux deployment/backup runtime validation and go-live activities remain |
 | **B1. Business foundation** | Workspaces, ledger separation, private object storage, Business role definitions and Business settings | Partial — full PostgreSQL suite, empty/populated/reversible ledger migration checks, financial snapshots, explicit-ledger checks, storage tests and runtime-role restrictions pass; live bucket/IAM validation remains external and B1 approval is pending |
-| **B2. Products and inventory** | Categories, units, products, stock ledger and weighted-average valuation | Planned |
+| **B2. Products and inventory** | Categories, units, products, stock ledger and weighted-average valuation | Done — full PostgreSQL suite (1,981 passed, 0 skipped) and Playwright smoke pass; live bucket/IAM validation from B1 remains external |
 | **B3. Purchases and suppliers** | Purchase receipts, supplier payments, returns and price history | Planned |
 | **B4. Sales and customers** | Customers, fast sales, payments, returns, invoices and customer due | Planned |
 | **B5. Expenses, cash and bank** | Expense and approval workflow, recurring jobs, cash and bank accounts | Planned |
