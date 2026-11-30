@@ -43,6 +43,29 @@
             <ul class="erp-menu-list">
                 {% if active_workspace == 'business' %}
                 <li><a class="erp-menu-link{% if '/business/' in request.path %} active{% endif %}" href="{% url 'business:business_dashboard' %}">Dashboard</a></li>
+                {% can 'business_products_list' as can_b_products %}
+                {% can 'business_categories_list' as can_b_categories %}
+                {% can 'business_units_list' as can_b_units %}
+                {% can 'business_stock_list' as can_b_stock %}
+                {% can 'business_stock_movements_list' as can_b_movements %}
+                {% can 'business_stock_opening' as can_b_opening %}
+                {% can 'business_stock_adjustments_list' as can_b_adjustments %}
+                {% can 'business_stock_low_list' as can_b_low %}
+                {% if can_b_products or can_b_categories or can_b_units or can_b_stock or can_b_movements or can_b_opening or can_b_adjustments or can_b_low %}
+                <li class="dropdown">
+                    <button class="erp-menu-link dropdown-toggle{% if '/business/products/' in request.path or '/business/categories/' in request.path or '/business/units/' in request.path or '/business/stock/' in request.path %} active{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false">Inventory</button>
+                    <ul class="dropdown-menu">
+                        {% if can_b_products %}<li><a class="dropdown-item" href="{% url 'business:business_products_list' %}">Products</a></li>{% endif %}
+                        {% if can_b_categories %}<li><a class="dropdown-item" href="{% url 'business:business_categories_list' %}">Categories</a></li>{% endif %}
+                        {% if can_b_units %}<li><a class="dropdown-item" href="{% url 'business:business_units_list' %}">Units</a></li>{% endif %}
+                        {% if can_b_stock %}<li><a class="dropdown-item" href="{% url 'business:business_stock_list' %}">Stock on hand</a></li>{% endif %}
+                        {% if can_b_movements %}<li><a class="dropdown-item" href="{% url 'business:business_stock_movements_list' %}">Stock movements</a></li>{% endif %}
+                        {% if can_b_opening %}<li><a class="dropdown-item" href="{% url 'business:business_stock_opening' %}?popup=1" data-popup data-popup-title="Opening stock">Opening stock</a></li>{% endif %}
+                        {% if can_b_adjustments %}<li><a class="dropdown-item" href="{% url 'business:business_stock_adjustments_list' %}">Adjustments</a></li>{% endif %}
+                        {% if can_b_low %}<li><a class="dropdown-item" href="{% url 'business:business_stock_low_list' %}">Low stock</a></li>{% endif %}
+                    </ul>
+                </li>
+                {% endif %}
                 {% include 'partials/system_menu.html' %}
                 {% elif active_workspace == 'microfinance' %}
                 <li><a class="erp-menu-link{% if request.path == '/' %} active{% endif %}" href="{% url 'Module_Home_home' %}">Dashboard</a></li>
@@ -267,6 +290,7 @@
     <script src="{% static 'js/popup.js' %}" data-turbo-eval="false"></script>
     <script src="{% static 'js/list-grid.js' %}"></script>
     <script src="{% static 'js/navigation.js' %}" data-turbo-eval="false"></script>
+    <script src="{% static 'js/role-permissions.js' %}" data-turbo-eval="false"></script>
     {% block extra_js %}{% endblock %}
     <script src="{% static 'vendor/turbo/turbo.es2017-umd.js' %}" data-turbo-eval="false" data-turbo-suppress-warning></script>
 </body>

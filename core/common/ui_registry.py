@@ -15,6 +15,17 @@ UI_PAGE_TYPES = {
 
 VIEW_UI_TYPES = {
     'core.business.views.dashboard': 'dashboard',
+    'core.business.views.resource_list': 'list_page',
+    'core.business.views.resource_grid': 'non_page',
+    'core.business.views.category_form': 'popup_form_fragment',
+    'core.business.views.unit_form': 'popup_form_fragment',
+    'core.business.views.product_form': 'popup_form_fragment',
+    'core.business.views.product_detail': 'detail_statement_page',
+    'core.business.views.product_image': 'non_page',
+    'core.business.views.stock_change_form': 'popup_form_fragment',
+    'core.business.views.stock_change_approve': 'non_page',
+    'core.business.views.stock_change_reject': 'non_page',
+    'core.business.views.stock_export': 'non_page',
     'core.accounts.views.switch_workspace': 'non_page',
     'core.configuration.views.business_settings': 'popup_form_fragment',
     'core.configuration.views.save_business_settings': 'non_page',
@@ -172,6 +183,7 @@ VIEW_UI_TYPES = {
 }
 
 LIST_PAGE_TEMPLATES = {
+    'core.business.views.resource_list': 'business/list.html',
     'core.accounting.views.account_list': 'accounting/account_list.html',
     'core.accounting.views.journal_entry_list': 'accounting/journal_entry_list.html',
     'core.accounting.views.reconciliation_list': 'accounting/reconciliation_list.html',

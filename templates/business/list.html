@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ list_title }}{% endblock %}
+{% block content %}
+{% include 'partials/list_page.html' %}
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/list-page.js' %}"></script>
+{% endblock %}

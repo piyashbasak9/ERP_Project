@@ -12,7 +12,13 @@
             </a>
             {% endif %}
             {% for action in list_actions %}
+            {% if action.type == 'print' %}
+            <button class="btn btn-sm btn-outline-secondary" type="button" data-print-window>{{ action.label }}</button>
+            {% elif action.type == 'export' %}
+            <a class="btn btn-sm btn-outline-primary" href="{{ action.url }}">{{ action.label }}</a>
+            {% else %}
             <a class="btn btn-sm btn-outline-primary" href="{{ action.url }}" data-popup data-popup-title="{{ action.title }}">{{ action.label }}</a>
+            {% endif %}
             {% endfor %}
             <button class="erp-icon-button" type="button" data-filter-toggle aria-expanded="true" aria-controls="listFilters" aria-label="Toggle filters" title="Toggle filters">
                 <i class="bi bi-search" aria-hidden="true"></i><span class="filter-count" data-filter-count hidden></span>

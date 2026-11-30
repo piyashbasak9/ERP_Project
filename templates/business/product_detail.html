@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<main class="container-fluid py-3">
+    <header class="erp-page-title">
+        <div class="erp-page-heading-copy">
+            <h1>{{ product.name }}</h1>
+            <p>{{ product.code }} · {{ product.category.name }} · {{ product.unit.abbreviation }}</p>
+        </div>
+        <div class="erp-page-tools">
+            <a class="btn btn-sm btn-outline-primary" href="{% url 'business:business_products_edit' product.pk %}?popup=1" data-popup data-popup-title="Edit product">Edit</a>
+            <a class="btn btn-sm btn-outline-secondary" href="{% url 'business:business_stock_list' %}?branch={{ active_branch.pk }}">Stock on hand</a>
+        </div>
+    </header>
+    {% if product.image %}
+    <img src="{{ image_url }}" class="img-thumbnail mb-3" alt="{{ product.name }}" width="160" height="160">
+    {% endif %}
+    <dl class="row">
+        <dt class="col-sm-3">Barcode</dt><dd class="col-sm-9">{{ product.barcode|default:'—' }}</dd>
+        <dt class="col-sm-3">Description</dt><dd class="col-sm-9">{{ product.description|default:'—' }}</dd>
+        <dt class="col-sm-3">Default selling price</dt><dd class="col-sm-9">{{ product.default_selling_price }}</dd>
+        <dt class="col-sm-3">Tax rate</dt><dd class="col-sm-9">{{ product.tax_rate }}%</dd>
+        <dt class="col-sm-3">Reorder level</dt><dd class="col-sm-9">{{ product.reorder_level }}</dd>
+        <dt class="col-sm-3">Stock tracking</dt><dd class="col-sm-9">{{ product.track_stock|yesno:'Enabled,Disabled' }}</dd>
+    </dl>
+    <section class="mb-4">
+        <h2 class="h4">Stock by accessible branch</h2>
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead><tr><th>Branch</th><th>Quantity</th><th>Average cost</th><th>Stock value</th></tr></thead>
+                <tbody>
+                    {% for level in stock_levels %}
+                    <tr><td>{{ level.branch.name }}</td><td>{{ level.quantity_on_hand }}</td><td>{{ level.average_cost }}</td><td>{{ level.stock_value }}</td></tr>
+                    {% empty %}
+                    <tr><td colspan="4">No stock has been recorded.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section>
+        <h2 class="h4">Recent stock movement history</h2>
+        <div class="table-responsive">
+            <table class="table table-sm">
+                <thead><tr><th>Date</th><th>Branch</th><th>Type</th><th>Quantity</th><th>Unit cost</th><th>Total cost</th><th>Reference</th><th>Reason</th></tr></thead>
+                <tbody>
+                    {% for movement in movements %}
+                    <tr><td>{{ movement.created_at }}</td><td>{{ movement.branch.name }}</td><td>{{ movement.get_movement_type_display }}</td><td>{{ movement.quantity }}</td><td>{{ movement.unit_cost }}</td><td>{{ movement.total_cost }}</td><td>{{ movement.reference_document }}</td><td>{{ movement.reason }}</td></tr>
+                    {% empty %}
+                    <tr><td colspan="8">No stock movements have been recorded.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+{% endblock %}
