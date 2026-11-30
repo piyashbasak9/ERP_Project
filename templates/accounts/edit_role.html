@@ -21,9 +21,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">{{ form.url_permissions.label }}</label>
-                        <div class="url-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; max-height:400px; overflow-y:auto; border:1px solid #ddd; padding:15px; border-radius:8px;">
-                            {{ form.url_permissions }}
-                        </div>
+                        {% include 'accounts/_role_permissions.html' %}
                     </div>
                     <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-2"></i>Save changes</button>
                     <a href="{% url 'accounts:Module_Auth_list_roles' %}" class="btn btn-outline-secondary" data-popup-close>Cancel</a>

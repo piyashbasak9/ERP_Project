@@ -711,3 +711,67 @@ class PopupWorkflowTests(TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertFalse(invalid.json()['success'])
         self.assertIn('name', invalid.json()['errors'])
+
+
+class RolePermissionBuilderTests(TestCase):
+    def setUp(self):
+        self.branch = Branch.objects.create(name='Role Branch', code='RB01')
+        self.user = get_user_model().objects.create_user(
+            username='role-builder-user',
+            password='A-strong-test-password-123',  # nosec B106 - isolated test account
+            branch=self.branch,
+        )
+        sync_permissions()
+        role = Role.objects.create(name='Role builder admin')
+        for route_name in (
+            'Module_Auth_create_role',
+            'Module_Auth_edit_role',
+        ):
+            RolePermission.objects.create(
+                role=role, permission=Permission.objects.get(route_name=route_name)
+            )
+        UserRole.objects.create(user=self.user, role=role)
+        self.client.force_login(self.user)
+
+    def test_create_role_page_groups_routes_by_workspace_and_module(self):
+        response = self.client.get(reverse('accounts:Module_Auth_create_role'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-perm-builder')
+        self.assertContains(response, 'Business workspace')
+        self.assertContains(response, 'data-perm-module-all')
+        self.assertContains(response, 'name="url_permissions" value="business_products_list"')
+        groups = response.context['form'].permission_groups()
+        total = sum(group['total'] for group in groups)
+        self.assertEqual(total, len(get_all_urls()))
+
+    def test_grouped_checkboxes_still_save_the_selected_routes(self):
+        response = self.client.post(
+            reverse('accounts:Module_Auth_create_role'),
+            {
+                'name': 'Grouped selection role',
+                'url_permissions': ['business_products_list', 'business_products_grid'],
+            },
+        )
+
+        self.assertIn(response.status_code, {200, 302})
+        role = Role.objects.get(name='Grouped selection role')
+        self.assertEqual(
+            set(role.permissions.values_list('route_name', flat=True)),
+            {'business_products_list', 'business_products_grid'},
+        )
+
+    def test_edit_role_page_marks_existing_permissions_selected(self):
+        role = Role.objects.create(name='Prefilled role')
+        RolePermission.objects.create(
+            role=role, permission=Permission.objects.get(route_name='business_units_list')
+        )
+
+        response = self.client.get(
+            reverse('accounts:Module_Auth_edit_role', args=[role.pk])
+        )
+
+        self.assertContains(
+            response, 'value="business_units_list" checked'
+        )
+        self.assertNotContains(response, 'value="business_units_grid" checked')

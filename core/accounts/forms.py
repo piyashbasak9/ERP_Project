@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 
 from core.branch.models import Branch, UserBranchAccess
+from core.common.workspaces import WORKSPACE_TYPES, get_route_workspace
 
 from .models import Permission, Role, RolePermission
 from .permission_utils import get_all_urls
@@ -42,6 +43,51 @@ class RoleForm(forms.Form):
                 .values_list('route_name', flat=True)
             )
             self.fields['url_permissions'].initial = allowed_urls
+
+    @staticmethod
+    def _module_label(route_name):
+        if route_name.startswith('business_'):
+            return route_name.split('_')[1].replace('-', ' ').title()
+        parts = route_name.removeprefix('Module_').split('_')
+        return parts[0] if parts and parts[0] else route_name
+
+    def permission_groups(self):
+        """Routes grouped by workspace then module, with checked state."""
+        if self.is_bound:
+            checked = set(self.data.getlist('url_permissions'))
+        else:
+            checked = set(self.fields['url_permissions'].initial or [])
+        workspaces = {}
+        for value, _label in self.fields['url_permissions'].choices:
+            workspace = get_route_workspace(value) or 'system'
+            module = self._module_label(value)
+            modules = workspaces.setdefault(workspace, {})
+            modules.setdefault(module, []).append(
+                {'value': value, 'checked': value in checked}
+            )
+        order = ['microfinance', 'business', 'system']
+        groups = []
+        for workspace in sorted(
+            workspaces, key=lambda w: order.index(w) if w in order else len(order)
+        ):
+            modules = [
+                {
+                    'name': name,
+                    'routes': routes,
+                    'total': len(routes),
+                    'selected': sum(1 for r in routes if r['checked']),
+                }
+                for name, routes in sorted(workspaces[workspace].items())
+            ]
+            groups.append(
+                {
+                    'workspace': WORKSPACE_TYPES.get(workspace, workspace.title()),
+                    'modules': modules,
+                    'total': sum(m['total'] for m in modules),
+                    'selected': sum(m['selected'] for m in modules),
+                }
+            )
+        return groups
 
     def save(self):
         name = self.cleaned_data['name']

@@ -4757,3 +4757,30 @@ body > #erp-header.erp-header {
         font-size: 14px;
     }
 }
+
+/* Role permission builder */
+.perm-builder { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 8px; background: #fff; }
+.perm-toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .6rem .75rem; background: #f4f7fc; border-bottom: 1px solid #dee2e6; border-radius: 8px 8px 0 0; }
+.perm-search { position: relative; flex: 1 1 220px; max-width: 360px; }
+.perm-search .bi { position: absolute; left: .6rem; top: 50%; transform: translateY(-50%); color: #6c757d; }
+.perm-search input { padding-left: 2rem; }
+.perm-toolbar-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.perm-total { font-size: .85rem; font-weight: 600; color: #0B2A5B; margin-right: .25rem; }
+.perm-workspace { padding: .75rem; }
+.perm-workspace-title { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #8a6d2b; margin: 0 0 .5rem; }
+.perm-modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; align-items: start; }
+.perm-module { border: 1px solid #dbe3f0; border-radius: 8px; background: #fff; min-width: 0; margin: 0; padding: 0; }
+.perm-module-head { display: flex; align-items: center; gap: .5rem; width: 100%; float: none; margin: 0; padding: .5rem .65rem; background: #E8EEF8; border-radius: 8px 8px 0 0; font-size: .9rem; }
+.perm-module-toggle { display: flex; align-items: center; gap: .5rem; flex: 1; margin: 0; font-weight: 600; color: #0B2A5B; cursor: pointer; }
+.perm-module-count { font-size: .75rem; background: #0B2A5B; color: #fff; border-radius: 999px; padding: .1rem .5rem; }
+.perm-module-collapse { border: 0; background: transparent; color: #0B2A5B; padding: 0 .25rem; }
+.perm-module-collapse .bi { transition: transform .15s; display: inline-block; }
+.perm-module.is-collapsed .perm-module-collapse .bi { transform: rotate(-90deg); }
+.perm-module.is-collapsed .perm-routes { display: none; }
+.perm-routes { display: grid; gap: .1rem; padding: .4rem .65rem .6rem; max-height: 260px; overflow-y: auto; }
+.perm-route { display: flex; align-items: flex-start; gap: .5rem; font-size: .82rem; word-break: break-word; padding: .15rem 0; margin: 0; cursor: pointer; }
+.perm-route[hidden], .perm-module[hidden], .perm-workspace[hidden] { display: none; }
+.perm-empty { padding: 1rem; text-align: center; color: #6c757d; margin: 0; }
+body .perm-builder input.form-check-input[type="checkbox"] { width: 1.1rem !important; height: 1.1rem !important; min-width: 1.1rem !important; min-height: 1.1rem !important; padding: 0; margin: .1rem 0 0; flex: 0 0 auto; }
+.perm-route, .perm-module-toggle { min-height: 36px; align-items: center; }
+body .perm-builder .perm-search input { width: 100%; }

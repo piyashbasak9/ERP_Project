@@ -1,0 +1,43 @@
+<div class="perm-builder" data-perm-builder>
+    <div class="perm-toolbar">
+        <div class="perm-search">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" class="form-control form-control-sm" placeholder="Search pages or modules" aria-label="Search permissions" data-perm-search>
+        </div>
+        <div class="perm-toolbar-actions">
+            <span class="perm-total" data-perm-total aria-live="polite"></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-perm-all="1">Select all</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-perm-all="0">Clear all</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-perm-collapse="1">Collapse</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-perm-collapse="0">Expand</button>
+        </div>
+    </div>
+    {% for group in form.permission_groups %}
+    <section class="perm-workspace" data-perm-workspace>
+        <h3 class="perm-workspace-title">{{ group.workspace }} workspace</h3>
+        <div class="perm-modules">
+            {% for module in group.modules %}
+            <fieldset class="perm-module" data-perm-module>
+                <legend class="perm-module-head">
+                    <label class="perm-module-toggle">
+                        <input type="checkbox" class="form-check-input" data-perm-module-all aria-label="Select all in {{ module.name }}">
+                        <span class="perm-module-name">{{ module.name }}</span>
+                    </label>
+                    <span class="perm-module-count" data-perm-count>{{ module.selected }}/{{ module.total }}</span>
+                    <button type="button" class="perm-module-collapse" data-perm-fold aria-label="Collapse {{ module.name }}" aria-expanded="true"><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+                </legend>
+                <div class="perm-routes">
+                    {% for route in module.routes %}
+                    <label class="perm-route" data-perm-route="{{ route.value|lower }}">
+                        <input type="checkbox" class="form-check-input" name="url_permissions" value="{{ route.value }}"{% if route.checked %} checked{% endif %}>
+                        <span>{{ route.value }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    <p class="perm-empty" data-perm-empty hidden>No pages match your search.</p>
+</div>

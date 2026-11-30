@@ -22,9 +22,7 @@
                     <div class="mb-3">
                         <label class="form-label fw-bold">{{ form.url_permissions.label }}</label>
                         <p class="text-muted small">Give access to the following URLs:</p>
-                        <div class="url-grid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px; max-height:400px; overflow-y:auto; border:1px solid #ddd; padding:15px; border-radius:8px;">
-                            {{ form.url_permissions }}
-                        </div>
+                        {% include 'accounts/_role_permissions.html' %}
                     </div>
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary"><i class="bi bi-shield-plus me-2"></i>Create role</button>
