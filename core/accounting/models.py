@@ -252,6 +252,9 @@ class SystemAccountMapping(models.Model):
         ('cost_of_goods_sold', 'Cost of Goods Sold'),
         ('tax_payable', 'Tax Payable'),
         ('general_expense', 'General Expense'),
+        ('stock_adjustment_gain', 'Stock Adjustment Gain'),
+        ('stock_adjustment_loss', 'Stock Adjustment Loss'),
+        ('stock_damage_loss', 'Stock Damage Loss'),
     ]
     EXPECTED_ACCOUNT_TYPES = {
         'cash_in_hand': Account.ASSET,
@@ -277,6 +280,9 @@ class SystemAccountMapping(models.Model):
         'cost_of_goods_sold': Account.EXPENSE,
         'tax_payable': Account.LIABILITY,
         'general_expense': Account.EXPENSE,
+        'stock_adjustment_gain': Account.INCOME,
+        'stock_adjustment_loss': Account.EXPENSE,
+        'stock_damage_loss': Account.EXPENSE,
     }
 
     class Meta:

@@ -160,6 +160,11 @@ class BusinessSettings(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
     )
+    stock_approval_limit = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal('0.00'),
+    )
 
     class Meta:
         db_table = 'business_settings'
@@ -176,6 +181,8 @@ class BusinessSettings(models.Model):
             raise ValidationError({'invoice_prefix': 'Invoice prefix is required.'})
         if self.expense_approval_limit < 0:
             raise ValidationError({'expense_approval_limit': 'Approval limit cannot be negative.'})
+        if self.stock_approval_limit < 0:
+            raise ValidationError({'stock_approval_limit': 'Approval limit cannot be negative.'})
 
     def __str__(self):
         return 'Business settings'

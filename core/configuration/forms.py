@@ -36,6 +36,7 @@ class BusinessSettingsForm(StyledModelForm):
             'negative_stock_allowed',
             'price_floor_mode',
             'expense_approval_limit',
+            'stock_approval_limit',
         ]
 
 
