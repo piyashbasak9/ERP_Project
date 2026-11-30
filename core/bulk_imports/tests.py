@@ -14,6 +14,7 @@ from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 
 from core.accounting.models import (
+    BUSINESS_LEDGER_CODE,
     Account,
     AccountingPeriod,
     FiscalYear,
@@ -24,6 +25,13 @@ from core.accounting.models import (
 from core.accounts.models import Permission, Role, RolePermission, UserRole
 from core.audit.context import audit_context_var
 from core.branch.models import Branch, Member
+from core.business.models import (
+    Product,
+    ProductCategory,
+    StockLevel,
+    StockMovement,
+    UnitOfMeasure,
+)
 from core.common.context import current_user_var
 from core.loans.models import (
     Loan,
@@ -78,7 +86,9 @@ class BulkImportServiceTests(TestCase):
         self.addCleanup(media_override.disable)
         self.addCleanup(self.temp_media.cleanup)
         self.branch = Branch.objects.create(name="Import Branch", code="IM1")
-        self.other_branch = Branch.objects.create(name="Other Import Branch", code="IM2")
+        self.other_branch = Branch.objects.create(
+            name="Other Import Branch", code="IM2"
+        )
         self.user = get_user_model().objects.create_user(
             username="import-maker",
             password="A-strong-test-password-123",  # nosec B106 - isolated test account
@@ -228,9 +238,7 @@ class BulkImportServiceTests(TestCase):
         ):
             confirm_batch(batch=batch, user=self.user, request=None)
 
-        self.assertFalse(
-            Member.unscoped.filter(member_code="ROLLBACK-1").exists()
-        )
+        self.assertFalse(Member.unscoped.filter(member_code="ROLLBACK-1").exists())
         self.assertEqual(batch.status, ImportBatch.STATUS_VALIDATED)
 
     def test_upload_is_idempotent_by_file_hash(self):
@@ -338,9 +346,7 @@ class BulkImportServiceTests(TestCase):
             last_name="Member",
             status=Member.STATUS_ACTIVE,
         )
-        request = type(
-            "Request", (), {"user": self.user, "active_branch_id": None}
-        )()
+        request = type("Request", (), {"user": self.user, "active_branch_id": None})()
         account = SavingsService(request).open_account(
             branch_id=self.branch.pk,
             product_id=product.pk,
@@ -369,8 +375,7 @@ class BulkImportServiceTests(TestCase):
 
         account.refresh_from_db()
         transaction_record = SavingsTransaction.unscoped.get(
-            account=account,
-            narration__startswith="Opening balance import"
+            account=account, narration__startswith="Opening balance import"
         )
         journal = transaction_record.journal_entry
         lines = list(JournalLine.objects.filter(entry=journal))
@@ -470,9 +475,7 @@ class BulkImportServiceTests(TestCase):
         batch = setup["batch"]
 
         self.assertEqual(validate_batch(batch), [])
-        confirm_batch(
-            batch=batch, user=self.user, request=setup["maker_request"]
-        )
+        confirm_batch(batch=batch, user=self.user, request=setup["maker_request"])
         approve_batch(
             batch=batch,
             user=setup["checker"],
@@ -500,10 +503,7 @@ class BulkImportServiceTests(TestCase):
         )
         self.assertEqual(
             [row.due_date for row in installments],
-            [
-                setup["next_due_date"] + timedelta(days=7 * index)
-                for index in range(4)
-            ],
+            [setup["next_due_date"] + timedelta(days=7 * index) for index in range(4)],
         )
         self.assertEqual(
             [row.interest_due for row in installments],
@@ -524,9 +524,7 @@ class BulkImportServiceTests(TestCase):
         self.assertEqual(entry.status, JournalEntry.STATUS_POSTED)
         self.assertEqual(len(lines), 2)
         self.assertEqual(
-            JournalEntry.unscoped.filter(
-                source_type="loan_opening_import"
-            ).count(),
+            JournalEntry.unscoped.filter(source_type="loan_opening_import").count(),
             1,
         )
         self.assertEqual(
@@ -641,15 +639,16 @@ class BulkImportServiceTests(TestCase):
         setup = self.prepare_loan_opening(("LOAN-ROLLBACK-1", "LOAN-ROLLBACK-2"))
         batch = setup["batch"]
         self.assertEqual(validate_batch(batch), [])
-        confirm_batch(
-            batch=batch, user=self.user, request=setup["maker_request"]
-        )
+        confirm_batch(batch=batch, user=self.user, request=setup["maker_request"])
 
-        with patch.object(
-            LoanInstallment.objects,
-            "bulk_create",
-            side_effect=RuntimeError("late schedule failure"),
-        ), self.assertRaisesMessage(RuntimeError, "late schedule failure"):
+        with (
+            patch.object(
+                LoanInstallment.objects,
+                "bulk_create",
+                side_effect=RuntimeError("late schedule failure"),
+            ),
+            self.assertRaisesMessage(RuntimeError, "late schedule failure"),
+        ):
             approve_batch(
                 batch=batch,
                 user=setup["checker"],
@@ -657,14 +656,141 @@ class BulkImportServiceTests(TestCase):
             )
 
         self.assertFalse(Loan.unscoped.filter(branch=self.branch).exists())
-        self.assertFalse(
-            LoanApplication.unscoped.filter(branch=self.branch).exists()
-        )
+        self.assertFalse(LoanApplication.unscoped.filter(branch=self.branch).exists())
         self.assertFalse(
             JournalEntry.unscoped.filter(source_type="loan_opening_import").exists()
         )
         batch.refresh_from_db()
         self.assertEqual(batch.status, ImportBatch.STATUS_AWAITING_APPROVAL)
+
+    def test_product_import_validation_is_a_dry_run_and_reports_invalid_rows(self):
+        category = ProductCategory.objects.create(name="Bulk import category")
+        unit = UnitOfMeasure.objects.create(
+            name="Bulk import unit",
+            abbreviation="BIU",
+        )
+        values = (
+            "BULK-PRODUCT-1",
+            "BULK-BARCODE-1",
+            "Bulk imported product",
+            category.name,
+            unit.abbreviation,
+            "Validated description",
+            "2.500",
+            "14.25",
+            "5.0000",
+            "true",
+        )
+        batch = self.make_batch(ImportBatch.TYPE_BUSINESS_PRODUCTS, [values])
+
+        self.assertEqual(validate_batch(batch), [])
+        self.assertFalse(Product.objects.filter(code=values[0]).exists())
+
+        confirm_batch(
+            batch=batch,
+            user=self.user,
+            request=type(
+                "Request", (), {"user": self.user, "active_branch_id": None}
+            )(),
+        )
+        self.assertTrue(Product.objects.filter(code=values[0]).exists())
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.STATUS_IMPORTED)
+
+        invalid_values = (
+            "BULK-PRODUCT-2",
+            "",
+            "Invalid imported product",
+            "Missing category",
+            unit.abbreviation,
+            "",
+            "0",
+            "0",
+            "0",
+            "yes",
+        )
+        invalid_batch = self.make_batch(
+            ImportBatch.TYPE_BUSINESS_PRODUCTS,
+            [invalid_values],
+        )
+        errors = validate_batch(invalid_batch)
+        self.assertTrue(errors)
+        self.assertEqual(invalid_batch.status, ImportBatch.STATUS_INVALID)
+        self.assertEqual(invalid_batch.validation_errors, errors)
+        self.assertFalse(Product.objects.filter(code=invalid_values[0]).exists())
+
+    def test_opening_stock_import_requires_checker_and_posts_to_business_ledger(self):
+        today = timezone.localdate()
+        fiscal_year = FiscalYear.objects.create(
+            ledger_id=BUSINESS_LEDGER_CODE,
+            name=f"Business opening import FY {today.year}",
+            start_date=date(today.year, 1, 1),
+            end_date=date(today.year, 12, 31),
+        )
+        AccountingPeriod.objects.create(
+            ledger_id=BUSINESS_LEDGER_CODE,
+            fiscal_year=fiscal_year,
+            number=1,
+            name="Business opening import period",
+            start_date=fiscal_year.start_date,
+            end_date=fiscal_year.end_date,
+        )
+        category = ProductCategory.objects.create(name="Opening import category")
+        unit = UnitOfMeasure.objects.create(
+            name="Opening import unit",
+            abbreviation="OIU",
+        )
+        product = Product.objects.create(
+            code="BULK-OPENING-1",
+            name="Opening stock import product",
+            category=category,
+            unit=unit,
+        )
+        batch = self.make_batch(
+            ImportBatch.TYPE_BUSINESS_OPENING,
+            [(product.code, "3.000", "8.00", "INV-OPEN-1", "Initial count")],
+        )
+        self.assertEqual(validate_batch(batch), [])
+
+        maker_request = type(
+            "Request", (), {"user": self.user, "active_branch_id": None}
+        )()
+        confirm_batch(batch=batch, user=self.user, request=maker_request)
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, ImportBatch.STATUS_AWAITING_APPROVAL)
+        self.assertFalse(
+            StockMovement.unscoped.filter(product=product, branch=self.branch).exists()
+        )
+
+        checker = get_user_model().objects.create_user(
+            username="business-opening-checker",
+            password="A-strong-test-password-123",  # nosec B106 - isolated test account
+            branch=self.branch,
+        )
+        checker_request = type(
+            "Request", (), {"user": checker, "active_branch_id": None}
+        )()
+        approve_batch(batch=batch, user=checker, request=checker_request)
+
+        batch.refresh_from_db()
+        movement = StockMovement.unscoped.get(product=product, branch=self.branch)
+        self.assertEqual(batch.status, ImportBatch.STATUS_IMPORTED)
+        self.assertEqual(batch.approved_by, checker)
+        self.assertEqual(movement.movement_type, StockMovement.OPENING)
+        self.assertEqual(
+            StockLevel.unscoped.get(
+                product=product, branch=self.branch
+            ).quantity_on_hand,
+            Decimal("3.000"),
+        )
+        self.assertTrue(
+            JournalEntry.unscoped.filter(
+                ledger_id=BUSINESS_LEDGER_CODE,
+                source_type="business_stock_movement",
+                source_id=str(movement.pk),
+                status=JournalEntry.STATUS_POSTED,
+            ).exists()
+        )
 
 
 class BulkImportSecurityTests(TestCase):
@@ -711,10 +837,13 @@ class BulkImportSecurityTests(TestCase):
             user=user,
         )
 
-        with patch(
-            "core.bulk_imports.services.ROW_LIMIT",
-            0,
-        ), self.assertRaises(ValidationError):
+        with (
+            patch(
+                "core.bulk_imports.services.ROW_LIMIT",
+                0,
+            ),
+            self.assertRaises(ValidationError),
+        ):
             validate_batch(batch)
 
     def test_error_report_cells_are_neutralized(self):
@@ -734,9 +863,7 @@ class BulkImportSecurityTests(TestCase):
             branch=branch,
         )
         batch, _ = upload_batch(
-            uploaded_file=uploaded(
-                workbook_bytes(ImportBatch.TYPE_MEMBERS, [])
-            ),
+            uploaded_file=uploaded(workbook_bytes(ImportBatch.TYPE_MEMBERS, [])),
             branch=branch,
             import_type=ImportBatch.TYPE_MEMBERS,
             user=user,
@@ -760,7 +887,9 @@ class BulkImportSecurityTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        workbook = load_workbook(BytesIO(response.content), read_only=True, data_only=True)
+        workbook = load_workbook(
+            BytesIO(response.content), read_only=True, data_only=True
+        )
         values = list(workbook.active.iter_rows(values_only=True))
         workbook.close()
         self.assertEqual(values[1], (2, "'=FORMULA", "'@external"))

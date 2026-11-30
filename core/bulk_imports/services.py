@@ -13,13 +13,18 @@ from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
 from core.accounting.models import (
+    BUSINESS_LEDGER_CODE,
     MICROFINANCE_LEDGER_CODE,
     Account,
+    AccountingPeriod,
+    FiscalYear,
     SystemAccountMapping,
 )
 from core.accounting.services import JournalService
 from core.audit.services import log_action
 from core.branch.models import Member
+from core.business.models import Product, ProductCategory, UnitOfMeasure
+from core.business.services import post_approved_import_opening_stock
 from core.loans.models import (
     Loan,
     LoanApplication,
@@ -73,6 +78,25 @@ HEADERS = {
         "opening_date",
         "next_due_date",
     ),
+    ImportBatch.TYPE_BUSINESS_PRODUCTS: (
+        "code",
+        "barcode",
+        "name",
+        "category",
+        "unit",
+        "description",
+        "reorder_level",
+        "default_selling_price",
+        "tax_rate",
+        "track_stock",
+    ),
+    ImportBatch.TYPE_BUSINESS_OPENING: (
+        "product_code",
+        "quantity",
+        "unit_cost",
+        "reference_document",
+        "reason",
+    ),
 }
 
 
@@ -85,7 +109,9 @@ def upload_batch(*, uploaded_file, branch, import_type, user):
     existing = ImportBatch.objects.filter(file_hash=digest).first()
     if existing:
         if existing.branch_id != branch.pk or existing.import_type != import_type:
-            raise ValidationError("This file was already submitted for a different import.")
+            raise ValidationError(
+                "This file was already submitted for a different import."
+            )
         return existing, False
     try:
         with transaction.atomic():
@@ -102,7 +128,9 @@ def upload_batch(*, uploaded_file, branch, import_type, user):
         if existing is None:
             raise
         if existing.branch_id != branch.pk or existing.import_type != import_type:
-            raise ValidationError("This file was already submitted for a different import.")
+            raise ValidationError(
+                "This file was already submitted for a different import."
+            )
         return existing, False
     log_action(
         "Create",
@@ -175,7 +203,9 @@ def _as_decimal(value, field):
     except (InvalidOperation, TypeError, ValueError) as exc:
         raise ValueError(f"{field} must be a decimal amount.") from exc
     if not amount.is_finite() or amount < 0 or amount.as_tuple().exponent < -2:
-        raise ValueError(f"{field} must be a non-negative amount with at most 2 decimals.")
+        raise ValueError(
+            f"{field} must be a non-negative amount with at most 2 decimals."
+        )
     return amount
 
 
@@ -187,6 +217,31 @@ def _as_integer(value, field):
     if not number.is_finite() or number != number.to_integral_value():
         raise ValueError(f"{field} must be a whole number.")
     return int(number)
+
+
+def _as_business_decimal(value, field, *, places):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a decimal amount.") from exc
+    if not number.is_finite() or number < 0 or number.as_tuple().exponent < -places:
+        raise ValueError(
+            f"{field} must be non-negative with at most {places} decimals."
+        )
+    if len(number.as_tuple().digits) > 18:
+        raise ValueError(f"{field} exceeds the supported precision.")
+    return number
+
+
+def _as_boolean(value, field):
+    if isinstance(value, bool):
+        return value
+    normalized = str(value or "").strip().lower()
+    if normalized in {"true", "1", "yes"}:
+        return True
+    if normalized in {"false", "0", "no"}:
+        return False
+    raise ValueError(f"{field} must be TRUE or FALSE.")
 
 
 def _loan_opening_plan(values, branch_id, *, lock=False):
@@ -319,7 +374,9 @@ def validate_batch(batch):
     if batch.import_type == ImportBatch.TYPE_LOAN_OPENING:
         required_mappings = {
             mapping.key: mapping
-            for mapping in SystemAccountMapping.objects.select_related("account").filter(
+            for mapping in SystemAccountMapping.objects.select_related(
+                "account"
+            ).filter(
                 ledger_id="microfinance",
                 key__in=("loans_to_members", "opening_balance_equity"),
                 account__is_active=True,
@@ -349,15 +406,55 @@ def validate_batch(batch):
                             "message": "; ".join(exc.messages)[:240],
                         }
                     )
+    if batch.import_type == ImportBatch.TYPE_BUSINESS_OPENING:
+        mappings = SystemAccountMapping.objects.filter(
+            ledger_id=BUSINESS_LEDGER_CODE,
+            key__in=("inventory", "opening_balance_equity"),
+            account__is_active=True,
+            account__allows_direct_posting=True,
+        ).count()
+        if mappings != 2:
+            errors.append(
+                {
+                    "row": 0,
+                    "field": "account mappings",
+                    "message": "Business Inventory and Opening Balance Equity mappings are required.",
+                }
+            )
+        today = timezone.localdate()
+        fiscal_year = FiscalYear.objects.filter(
+            ledger_id=BUSINESS_LEDGER_CODE,
+            start_date__lte=today,
+            end_date__gte=today,
+            is_closed=False,
+        ).first()
+        if (
+            fiscal_year is None
+            or not AccountingPeriod.objects.filter(
+                ledger_id=BUSINESS_LEDGER_CODE,
+                fiscal_year=fiscal_year,
+                start_date__lte=today,
+                end_date__gte=today,
+                is_closed=False,
+            ).exists()
+        ):
+            errors.append(
+                {
+                    "row": 0,
+                    "field": "accounting period",
+                    "message": "An open Business ledger fiscal year and period are required for opening stock.",
+                }
+            )
     for row_number, values in rows:
         try:
             if batch.import_type == ImportBatch.TYPE_MEMBERS:
                 member_code = str(values["member_code"] or "").strip()
                 if not member_code:
                     raise ValueError("member_code is required.")
-                if member_code in seen or Member.unscoped.filter(
-                    member_code=member_code
-                ).exists():
+                if (
+                    member_code in seen
+                    or Member.unscoped.filter(member_code=member_code).exists()
+                ):
                     raise ValueError("member_code already exists.")
                 seen.add(member_code)
                 if not str(values["first_name"] or "").strip():
@@ -408,7 +505,9 @@ def validate_batch(batch):
                     allows_direct_posting=True,
                 ).first()
                 if account is None:
-                    raise ValueError("account_code must identify an active postable account.")
+                    raise ValueError(
+                        "account_code must identify an active postable account."
+                    )
                 debit = _as_decimal(values["debit"], "debit")
                 credit = _as_decimal(values["credit"], "credit")
                 if (debit > 0) == (credit > 0):
@@ -419,7 +518,9 @@ def validate_batch(batch):
                 if journal_date is None:
                     journal_date = row_journal_date
                 elif row_journal_date != journal_date:
-                    raise ValueError("All opening GL rows must use the same journal date.")
+                    raise ValueError(
+                        "All opening GL rows must use the same journal date."
+                    )
             elif batch.import_type == ImportBatch.TYPE_LOAN_OPENING:
                 member_code = str(values["member_code"] or "").strip()
                 plan = _loan_opening_plan(values, batch.branch_id)
@@ -443,15 +544,108 @@ def validate_batch(batch):
                         "The member already has an active loan for this product."
                     )
                 loan_principal_total += plan["outstanding"]
+            elif batch.import_type == ImportBatch.TYPE_BUSINESS_PRODUCTS:
+                code = str(values["code"] or "").strip()
+                if not code:
+                    raise ValueError("code is required.")
+                if code in seen or Product.objects.filter(code=code).exists():
+                    raise ValueError(
+                        "Product code already exists or repeats in this workbook."
+                    )
+                seen.add(code)
+                category_name = str(values["category"] or "").strip()
+                unit_abbreviation = str(values["unit"] or "").strip()
+                category = ProductCategory.objects.filter(
+                    name=category_name,
+                    is_active=True,
+                ).first()
+                unit = UnitOfMeasure.objects.filter(
+                    abbreviation=unit_abbreviation,
+                    is_active=True,
+                ).first()
+                if category is None:
+                    raise ValueError(
+                        "category must match an active product category name."
+                    )
+                if unit is None:
+                    raise ValueError("unit must match an active unit abbreviation.")
+                product = Product(
+                    code=code,
+                    barcode=str(values["barcode"] or "").strip(),
+                    name=str(values["name"] or "").strip(),
+                    category=category,
+                    unit=unit,
+                    description=str(values["description"] or "").strip(),
+                    reorder_level=_as_business_decimal(
+                        values["reorder_level"] or 0,
+                        "reorder_level",
+                        places=3,
+                    ),
+                    default_selling_price=_as_business_decimal(
+                        values["default_selling_price"] or 0,
+                        "default_selling_price",
+                        places=2,
+                    ),
+                    tax_rate=_as_business_decimal(
+                        values["tax_rate"] or 0,
+                        "tax_rate",
+                        places=4,
+                    ),
+                    track_stock=_as_boolean(values["track_stock"], "track_stock"),
+                )
+                if product.tax_rate > Decimal(100):
+                    raise ValueError("tax_rate cannot exceed 100.")
+                product.full_clean()
+                barcode = product.barcode
+                if barcode and (
+                    ("barcode", barcode) in seen
+                    or Product.objects.filter(barcode=barcode).exists()
+                ):
+                    raise ValueError(
+                        "barcode already exists or repeats in this workbook."
+                    )
+                if barcode:
+                    seen.add(("barcode", barcode))
+            elif batch.import_type == ImportBatch.TYPE_BUSINESS_OPENING:
+                product_code = str(values["product_code"] or "").strip()
+                if not product_code:
+                    raise ValueError("product_code is required.")
+                if product_code in seen:
+                    raise ValueError(
+                        "Each product_code may appear only once in an opening import."
+                    )
+                seen.add(product_code)
+                product = Product.objects.filter(
+                    code=product_code,
+                    is_active=True,
+                    track_stock=True,
+                ).first()
+                if product is None:
+                    raise ValueError(
+                        "product_code must identify an active stock-tracked product."
+                    )
+                quantity = _as_business_decimal(
+                    values["quantity"],
+                    "quantity",
+                    places=3,
+                )
+                _as_business_decimal(
+                    values["unit_cost"],
+                    "unit_cost",
+                    places=2,
+                )
+                if quantity <= 0:
+                    raise ValueError("quantity must be greater than zero.")
+                if not str(values["reason"] or "").strip():
+                    raise ValueError("reason is required.")
         except (ValueError, ValidationError) as exc:
-            message = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
-            errors.append(
-                {"row": row_number, "field": "", "message": message[:240]}
+            message = (
+                "; ".join(exc.messages)
+                if isinstance(exc, ValidationError)
+                else str(exc)
             )
-    if (
-        batch.import_type == ImportBatch.TYPE_GL_OPENING
-        and debit_total != credit_total
-    ):
+            errors.append({"row": row_number, "field": "", "message": message[:240]})
+    if batch.import_type == ImportBatch.TYPE_GL_OPENING and debit_total != credit_total:
         errors.append(
             {
                 "row": 0,
@@ -500,6 +694,7 @@ def confirm_batch(*, batch, user, request):
         ImportBatch.TYPE_SAVINGS_OPENING,
         ImportBatch.TYPE_GL_OPENING,
         ImportBatch.TYPE_LOAN_OPENING,
+        ImportBatch.TYPE_BUSINESS_OPENING,
     }:
         batch.status = ImportBatch.STATUS_AWAITING_APPROVAL
         batch.save(update_fields=("status",))
@@ -522,13 +717,18 @@ def approve_batch(*, batch, user, request):
     if batch.status != ImportBatch.STATUS_AWAITING_APPROVAL:
         raise ValidationError("This batch is not awaiting approval.")
     if batch.created_by_id == user.pk:
-        raise ValidationError("The maker cannot approve their own opening-balance import.")
+        raise ValidationError(
+            "The maker cannot approve their own opening-balance import."
+        )
     if batch.import_type not in {
         ImportBatch.TYPE_SAVINGS_OPENING,
         ImportBatch.TYPE_GL_OPENING,
         ImportBatch.TYPE_LOAN_OPENING,
+        ImportBatch.TYPE_BUSINESS_OPENING,
     }:
-        raise ValidationError("Only opening-balance batches use maker-checker approval.")
+        raise ValidationError(
+            "Only opening-balance batches use maker-checker approval."
+        )
     _execute_import(batch=batch, user=user, request=request)
     batch.approved_by = user
     batch.save(update_fields=("approved_by",))
@@ -641,6 +841,78 @@ def _execute_import_rows(*, batch, user, request):
             service.post(entry_id=entry.pk)
     elif batch.import_type == ImportBatch.TYPE_LOAN_OPENING:
         _execute_loan_opening_rows(batch=batch, rows=rows, user=user, request=request)
+    elif batch.import_type == ImportBatch.TYPE_BUSINESS_PRODUCTS:
+        for _, values in rows:
+            category = ProductCategory.objects.get(
+                name=str(values["category"]).strip(),
+                is_active=True,
+            )
+            unit = UnitOfMeasure.objects.get(
+                abbreviation=str(values["unit"]).strip(),
+                is_active=True,
+            )
+            product = Product(
+                code=str(values["code"]).strip(),
+                barcode=str(values["barcode"] or "").strip(),
+                name=str(values["name"]).strip(),
+                category=category,
+                unit=unit,
+                description=str(values["description"] or "").strip(),
+                reorder_level=_as_business_decimal(
+                    values["reorder_level"] or 0,
+                    "reorder_level",
+                    places=3,
+                ),
+                default_selling_price=_as_business_decimal(
+                    values["default_selling_price"] or 0,
+                    "default_selling_price",
+                    places=2,
+                ),
+                tax_rate=_as_business_decimal(
+                    values["tax_rate"] or 0,
+                    "tax_rate",
+                    places=4,
+                ),
+                track_stock=_as_boolean(values["track_stock"], "track_stock"),
+            )
+            product.full_clean()
+            product.save()
+            log_action(
+                "Create",
+                "BusinessProduct",
+                product.pk,
+                new_values={"code": product.code, "name": product.name},
+                branch_id=batch.branch_id,
+            )
+    elif batch.import_type == ImportBatch.TYPE_BUSINESS_OPENING:
+        for row_number, values in rows:
+            product = Product.objects.get(
+                code=str(values["product_code"]).strip(),
+                is_active=True,
+                track_stock=True,
+            )
+            post_approved_import_opening_stock(
+                request,
+                product_id=product.pk,
+                branch_id=batch.branch_id,
+                quantity=_as_business_decimal(
+                    values["quantity"],
+                    "quantity",
+                    places=3,
+                ),
+                unit_cost=_as_business_decimal(
+                    values["unit_cost"],
+                    "unit_cost",
+                    places=2,
+                ),
+                maker_id=batch.created_by_id,
+                reference_document=str(values["reference_document"] or "").strip(),
+                reason=str(values["reason"]).strip(),
+                idempotency_key=uuid.uuid5(
+                    uuid.UUID(batch.file_hash[:32]),
+                    f"business-opening-{row_number}",
+                ),
+            )
     batch.status = ImportBatch.STATUS_IMPORTED
     batch.imported_at = timezone.now()
     batch.save(update_fields=("status", "imported_at"))
@@ -668,12 +940,16 @@ def _execute_loan_opening_rows(*, batch, rows, user, request):
                 "A member and product may appear only once in this loan import."
             )
         seen_loans.add(loan_key)
-        if Loan.unscoped.select_for_update().filter(
-            branch_id=batch.branch_id,
-            member=plan["member"],
-            product=plan["product"],
-            status=Loan.STATUS_ACTIVE,
-        ).exists():
+        if (
+            Loan.unscoped.select_for_update()
+            .filter(
+                branch_id=batch.branch_id,
+                member=plan["member"],
+                product=plan["product"],
+                status=Loan.STATUS_ACTIVE,
+            )
+            .exists()
+        ):
             raise ValidationError(
                 "The member already has an active loan for this product."
             )
@@ -808,8 +1084,12 @@ def _execute_loan_opening_rows(*, batch, rows, user, request):
                 if installment["due_date"] < plan["opening_date"]
             )
             created_penalties.append(
-                (loan, first_overdue["number"], plan["opening_date"],
-                 plan["unpaid_penalties"])
+                (
+                    loan,
+                    first_overdue["number"],
+                    plan["opening_date"],
+                    plan["unpaid_penalties"],
+                )
             )
         LoanStatusHistory.objects.create(
             application=application,
@@ -858,9 +1138,7 @@ def _execute_loan_opening_rows(*, batch, rows, user, request):
     LoanInstallment.objects.bulk_create(created_installments)
     installments_by_loan_and_number = {
         (installment.loan_id, installment.number): installment
-        for installment in LoanInstallment.objects.filter(
-            loan__journal_entry=entry
-        )
+        for installment in LoanInstallment.objects.filter(loan__journal_entry=entry)
     }
     LoanPenalty.objects.bulk_create(
         [

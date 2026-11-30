@@ -13,11 +13,15 @@ class ImportBatch(models.Model):
     TYPE_SAVINGS_OPENING = "savings_opening"
     TYPE_GL_OPENING = "gl_opening"
     TYPE_LOAN_OPENING = "loan_opening"
+    TYPE_BUSINESS_PRODUCTS = "business_products"
+    TYPE_BUSINESS_OPENING = "business_opening"
     TYPE_CHOICES = [
         (TYPE_MEMBERS, "Members"),
         (TYPE_SAVINGS_OPENING, "Savings opening balances"),
         (TYPE_GL_OPENING, "GL opening balances"),
         (TYPE_LOAN_OPENING, "Loan opening balances"),
+        (TYPE_BUSINESS_PRODUCTS, "Business products"),
+        (TYPE_BUSINESS_OPENING, "Business opening stock"),
     ]
     STATUS_UPLOADED = "uploaded"
     STATUS_VALIDATED = "validated"

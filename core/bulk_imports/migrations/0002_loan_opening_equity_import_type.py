@@ -4,15 +4,22 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('bulk_imports', '0001_initial'),
+        ("bulk_imports", "0001_initial"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='importbatch',
-            name='import_type',
-            field=models.CharField(choices=[('members', 'Members'), ('savings_opening', 'Savings opening balances'), ('gl_opening', 'GL opening balances'), ('loan_opening', 'Loan opening balances')], max_length=24),
+            model_name="importbatch",
+            name="import_type",
+            field=models.CharField(
+                choices=[
+                    ("members", "Members"),
+                    ("savings_opening", "Savings opening balances"),
+                    ("gl_opening", "GL opening balances"),
+                    ("loan_opening", "Loan opening balances"),
+                ],
+                max_length=24,
+            ),
         ),
     ]
