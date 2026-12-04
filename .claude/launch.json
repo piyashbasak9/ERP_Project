@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "erp-dev",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "set -a; . ./.env; set +a; DJANGO_DEBUG=1 exec .venv/bin/python manage.py runserver 8000 --noreload"],
+      "port": 8000
+    }
+  ]
+}
